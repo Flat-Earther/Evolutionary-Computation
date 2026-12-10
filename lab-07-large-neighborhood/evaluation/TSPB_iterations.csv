@@ -1,0 +1,9 @@
+method_name,average,minimum,maximum,improvements_average,unchanged_average
+lns_nodes_ls,4603.05,3619.00,4958.00,19.10,106.20
+lns_subpath_ls,4314.95,4021.00,4573.00,19.00,16.45
+lns_subpaths_ls,4461.25,4176.00,4642.00,22.45,30.35
+lns_regions_ls,4410.50,3809.00,4662.00,19.15,36.95
+lns_nodes,9965.60,8885.00,10388.00,23.55,583.25
+lns_subpath,10200.60,9341.00,10685.00,17.05,237.65
+lns_subpaths,9796.05,8867.00,10185.00,25.55,302.10
+lns_regions,9448.50,8426.00,9922.00,24.75,288.15

@@ -17,7 +17,7 @@ The repository contains solutions and reports for the following assignments:
 | 04         | Candidate moves                                                           | Finished                      |
 | 05         | Use of move evaluations (deltas) from previous iterations in local search | Finished    |
 | 06         | Multiple Start Local Search (MSLS) and Iterated Local Search (ILS)        | Finished    |
-| 07         | Large Neighborhood Search                                                 | Not started |
+| 07         | Large Neighborhood Search                                                 | Finished    |
 | 08         | Global convexity (fitness-distance/similarity correlations) tests         | Not started |
 | 09         | Hybrid evolutionary algorithm                                             | Not started |
 | 10         | Own method                                                                | Not started |
@@ -362,6 +362,33 @@ The complete implementation, evaluation artifacts, report generator, and report 
 lab-06-msls-and-ils/
 lab-06-msls-and-ils/generate_report.py
 lab-06-msls-and-ils/report.pdf
+```
+
+---
+
+# Lab 07 - Large Neighborhood Search
+
+The seventh laboratory implements large neighborhood search (LNS). Starting from a random solution improved by local search, every iteration removes 30% of the nodes of the current solution (destroy) and completes it again with the greedy weighted 2-regret heuristic (repair); the result is accepted if it is better. LNS stops after the average running time of MSLS from Lab 06.
+
+Four destroy operators are compared, each with and without the Lab 05 local search after the repair, 20 runs per instance:
+
+* **random nodes**;
+* **one random subpath**;
+* **3-5 random subpaths**;
+* **regions around bad nodes** (optional heuristic part) - regions around nodes drawn with probability proportional to their contribution to the objective.
+
+The repair heuristic is the path version of Lab 02.5: the destroy operator also breaks the cycle at a random place. It gives exactly the same insertions as the direct evaluation of all nodes and places, but about 50x faster.
+
+Every version is better than MSLS. The best required version, 3-5 subpaths with local search, is as good as ILS on TSPA and 0.2% worse on TSPB; local search after the repair helps every operator. Additional experiments compare the path and the cycle version of the repair heuristic and removal percentages from 10% to 50%.
+
+The evaluation records objective statistics, running times, the number of iterations of the main loop, the trajectory of the best solution of every run, the additional experiments, best and worst routes, and visualizations. The report also compares LNS with MSLS and ILS (Lab 06), the best construction heuristics (Labs 02 and 02.5) and the best local search of Lab 03.
+
+The complete implementation, evaluation artifacts, report generator, and report are available in:
+
+```text
+lab-07-large-neighborhood/
+lab-07-large-neighborhood/generate_report.py
+lab-07-large-neighborhood/report.pdf
 ```
 
 ---
