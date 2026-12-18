@@ -18,7 +18,7 @@ The repository contains solutions and reports for the following assignments:
 | 05         | Use of move evaluations (deltas) from previous iterations in local search | Finished    |
 | 06         | Multiple Start Local Search (MSLS) and Iterated Local Search (ILS)        | Finished    |
 | 07         | Large Neighborhood Search                                                 | Finished    |
-| 08         | Global convexity (fitness-distance/similarity correlations) tests         | Not started |
+| 08         | Global convexity (fitness-distance/similarity correlations) tests         | Finished    |
 | 09         | Hybrid evolutionary algorithm                                             | Not started |
 | 10         | Own method                                                                | Not started |
 
@@ -389,6 +389,28 @@ The complete implementation, evaluation artifacts, report generator, and report 
 lab-07-large-neighborhood/
 lab-07-large-neighborhood/generate_report.py
 lab-07-large-neighborhood/report.pdf
+```
+
+---
+
+# Lab 08 - Global Convexity Tests
+
+The eighth laboratory tests whether the search space is globally convex (has a "big valley" structure). For each instance, a greedy local search improves 1000 random solutions to local optima. Its neighbourhood is 2-opt plus selected-to-unselected exchange. In every iteration it browses the moves in a new random order and applies the first improving move. Every local optimum is compared using two similarity measures, the number of common edges and the number of common selected nodes, in three versions:
+
+* its average similarity to all other local optima;
+* its similarity to the best of the 1000 local optima (the best one itself is left out);
+* its similarity to a very good solution, the best solution of ILS from Lab 06.
+
+The resulting 12 charts show the similarity against the objective, and Pearson's correlation coefficient is computed for each of them. All 12 coefficients are negative, from -0.350 to -0.678: better local optima share more edges and selected nodes with other good solutions, so both instances show global convexity. Two local optima have on average about 82-86 of their 100 selected nodes in common but only about 41-43 of their edges. The similarity to the best local optimum gives the weakest correlations.
+
+The evaluation records every local optimum with its objective, running time, number of moves, similarities and node list. It also records the correlation coefficients, objective statistics, best and worst routes, and visualizations. The report also compares the greedy local search with the steepest local search and ILS of Lab 06.
+
+The complete implementation, evaluation artifacts, report generator, and report are available in:
+
+```text
+lab-08-global-convexity/
+lab-08-global-convexity/generate_report.py
+lab-08-global-convexity/report.pdf
 ```
 
 ---

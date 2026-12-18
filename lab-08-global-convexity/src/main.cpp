@@ -247,6 +247,9 @@ void runInstance(const std::string& instance_name, const Options& options, const
                                        ? lab_dir.parent_path() / "lab-06-msls-and-ils" / "evaluation" / "results"
                                        : fs::path(options.very_good_dir);
     const fs::path very_good_path = very_good_dir / (instance_name + "_ils.csv");
+    const std::string very_good_source = options.very_good_dir.empty()
+                                             ? "lab-06-msls-and-ils/evaluation/results/" + instance_name + "_ils.csv"
+                                             : very_good_path.generic_string();
     const Result very_good = readVeryGoodSolution(very_good_path, distances, costs, solver);
     const bool very_good_local_optimum = solver.steepestLocalSearch(very_good, false).route == very_good.route;
 
@@ -347,7 +350,7 @@ void runInstance(const std::string& instance_name, const Options& options, const
                 << "browsed_average," << browsed / static_cast<double>(optima.size()) << '\n'
                 << "best_run," << best << '\n'
                 << "best_objective," << optima[best].result.total_cost << '\n'
-                << "very_good_source,lab-06-msls-and-ils/evaluation/results/" << instance_name << "_ils.csv\n"
+                << "very_good_source," << very_good_source << '\n'
                 << "very_good_objective," << very_good.total_cost << '\n'
                 << "very_good_local_optimum," << (very_good_local_optimum ? 1 : 0) << '\n'
                 << "best_very_good_common_edges," << best_profile.commonEdges(very_good_profile) << '\n'
@@ -365,7 +368,8 @@ void runInstance(const std::string& instance_name, const Options& options, const
     reference_space.addSolution(very_good);
     reference_space.writeBestSolutionCsv((results_dir / (instance_name + "_very_good.csv")).string());
     reference_space.writeSvg((plots_dir / (instance_name + "_very_good.svg")).string(), nodes,
-                             instance_name + " very good solution (best of ILS, assignment 6)");
+                             instance_name + " very good solution" +
+                                 (options.very_good_dir.empty() ? " (best of ILS, assignment 6)" : ""));
 
     std::cout << std::setprecision(2) << "Greedy local search: min " << stats.min << "  max " << stats.max << "  avg "
               << stats.avg << "  time " << std::setprecision(3) << mean(times) << " ms (" << *std::min_element(times.begin(), times.end())

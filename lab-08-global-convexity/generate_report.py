@@ -6,7 +6,7 @@ lab08 executable:
 
     build/lab08.exe --seed 20260404
 
-and, for the comparison with earlier methods, the evaluation files of assignment 6. The plots of the
+and, for the comparison with earlier methods, the evaluation files of assignments 6 and 7. The plots of the
 best solutions are the SVG files the executable writes to evaluation/plots.
 
 Usage: python generate_report.py [--html-only]
@@ -19,6 +19,7 @@ import csv
 import html
 import math
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -43,7 +44,7 @@ AUTHORS = (("Paweł Świątek", "160301"), ("Jędrzej Szmidt", "160292"))
 REPOSITORY_URL = "https://github.com/Flat-Earther/Evolutionary-Computation/tree/main/lab-08-global-convexity"
 INSTANCES = ("TSPA", "TSPB")
 SELECTED = 100
-SHARE = 10  # percentage of the best and of the worst local optima compared in the conclusions
+GROUPS = 5  # Table 4: the local optima divided into fifths by their objective
 
 # The three versions of similarity and the two measures, in the order of the charts.
 VERSIONS = ("average", "best_local_optimum", "very_good")
@@ -59,6 +60,7 @@ INK = "#191919"
 SECONDARY = "#52514e"
 NOT_SELECTED = "#c3c2b7"
 NNBSP = "\u202f"     # narrow no-break space between thousands
+JITTER = 0.3        # largest vertical spread of the points with an integer similarity
 
 
 # ----------------------------------------------------------------------------------- data
@@ -101,6 +103,12 @@ class Data:
         self.objectives = {i: [int(r["objective"]) for r in self.optima[i]] for i in INSTANCES}
         self.cycles = {i: [[int(v) for v in r["nodes"].split()] for r in self.optima[i]] for i in INSTANCES}
         self.check_correlations()
+        for inst in INSTANCES:
+            # The report describes the very good solution as the best solution of ILS in assignment 6.
+            if (self.summary[inst]["very_good_source"] != f"lab-06-msls-and-ils/evaluation/results/{inst}_ils.csv"
+                    or self.item(inst, "very_good_objective") != float(self.lab06_stats[inst]["ils"]["min"])):
+                sys.exit(f"{inst}: the very good solution is not the best ILS solution of assignment 6; run lab08 "
+                         f"without --very-good-dir")
 
     def count(self, inst: str) -> int:
         return len(self.optima[inst])
@@ -324,12 +332,21 @@ def comparison_figure(data: Data) -> str:
 
 def scatter_chart(data: Data, inst: str, version: str, measure: str, x_low: float, x_high: float,
                   x_step: float) -> str:
-    """Similarity of the local optima against their objective, with the least-squares line."""
+    """Similarity of the local optima against their objective, with the least-squares line. Integer similarities are
+    drawn spread vertically by at most JITTER, so that points with the same value stay visible."""
     xs, ys = data.series(inst, version, measure)
-    width, height = 330.0, 214.0
-    left, right, top, bottom = 34.0, 322.0, 8.0, 182.0
-    y_step = nice_step(max(ys) - min(ys), 5)
-    y_low, y_high = math.floor(min(ys) / y_step) * y_step, math.ceil(max(ys) / y_step) * y_step
+    width, height = 330.0, 250.0
+    left, right, top, bottom = 34.0, 312.0, 8.0, 218.0
+    spread = random.Random(f"{inst}/{version}/{measure}")
+    integer = all(value.is_integer() for value in ys)
+    drawn = [value + (spread.uniform(-JITTER, JITTER) if integer else 0.0) for value in ys]
+    mx, my = mean(xs), mean(ys)
+    slope = sum((a - mx) * (b - my) for a, b in zip(xs, ys)) / sum((a - mx) ** 2 for a in xs)
+    x1, x2 = min(xs), max(xs)
+    y1, y2 = my + slope * (x1 - mx), my + slope * (x2 - mx)
+    shown = drawn + [y1, y2]  # the vertical scale holds every drawn point and the whole line
+    y_step = nice_step(max(shown) - min(shown), 5)
+    y_low, y_high = math.floor(min(shown) / y_step) * y_step, math.ceil(max(shown) / y_step) * y_step
     if y_high - y_low < 2 * y_step:
         y_high = y_low + 2 * y_step
 
@@ -356,16 +373,12 @@ def scatter_chart(data: Data, inst: str, version: str, measure: str, x_low: floa
                  f'<text x="{right}" y="{bottom + 26}" text-anchor="end" class="axis">objective f of the local optimum'
                  f'</text>')
     parts.append(f'<g fill="{BLUE}" fill-opacity="0.38">' +
-                 "".join(f'<circle cx="{x(a):.1f}" cy="{y(b):.1f}" r="1.75"/>' for a, b in zip(xs, ys)) + "</g>")
-    mx, my = mean(xs), mean(ys)
-    slope = sum((a - mx) * (b - my) for a, b in zip(xs, ys)) / sum((a - mx) ** 2 for a in xs)
-    x1, x2 = min(xs), max(xs)
-    y1, y2 = my + slope * (x1 - mx), my + slope * (x2 - mx)
+                 "".join(f'<circle cx="{x(a):.1f}" cy="{y(b):.1f}" r="1.75"/>' for a, b in zip(xs, drawn)) + "</g>")
     segment = f'x1="{x(x1):.1f}" y1="{y(y1):.1f}" x2="{x(x2):.1f}" y2="{y(y2):.1f}"'
     parts.append(f'<line {segment} stroke="#ffffff" stroke-width="4.2" stroke-linecap="round"/>'
                  f'<line {segment} stroke="{INK}" stroke-width="1.8" stroke-linecap="round"/>')
     r = data.r(inst, version, measure)
-    label = f"{inst}: {MEASURE_NAMES[measure]} against the objective, {version.replace('_', ' ')}, r = {r:.3f}"
+    label = f"{inst}: {MEASURE_NAMES[measure]} against the objective, {VERSION_NAMES[version]}, r = {r:.3f}"
     return (f'<div class="chart"><div class="cardhead"><span><b>{MEASURE_NAMES[measure].capitalize()}</b></span>'
             f'<span>r = <b>{signed(r)}</b></span></div><svg class="figure" viewBox="0 0 {width:.0f} {height:.0f}" '
             f'role="img" aria-label="{esc(label)}">{"".join(parts)}</svg></div>')
@@ -383,7 +396,9 @@ def scatter_figure(data: Data, inst: str) -> str:
                     f'<div class="charts">{charts}</div>')
     legend = (key(f'<circle cx="6" cy="6" r="2.6" fill="{BLUE}" fill-opacity="0.6"/>', "a local optimum", 12)
               + key(f'<line x1="1" y1="6" x2="21" y2="6" stroke="{INK}" stroke-width="1.8"/>', "least-squares line")
-              + '<span>r: Pearson’s correlation coefficient. Each chart has its own vertical scale.</span>')
+              + '<span>r: Pearson’s correlation coefficient. Each chart has its own vertical scale. In (b) and (c), '
+                f'where the similarity is an integer, points are spread vertically by at most ±{JITTER:g} so that equal values '
+                f'stay visible; r and the line use the exact values.</span>')
     return f'<div class="legend">{legend}</div>{"".join(rows)}'
 
 
@@ -404,6 +419,7 @@ class Report:
 def first_page(report: Report, data: Data) -> None:
     authors = " &nbsp;·&nbsp; ".join(f"{esc(name)} ({esc(index)})" for name, index in AUTHORS)
     count = data.count("TSPA")
+    m, n = SELECTED, len(data.nodes["TSPA"])
     better = all(data.item(i, "very_good_objective") < data.lab07_best[i] for i in INSTANCES)
     lns_clause = (f", better than every solution of large neighbourhood search in assignment 7 (best: "
                   f"{both(lambda i: num(data.lab07_best[i]))})" if better else "")
@@ -432,10 +448,10 @@ the objective of local optima and their similarity to good solutions (fitness–
 share many of their parts, it pays off to search near them and to keep what they have in common, as the recombination
 of a hybrid evolutionary algorithm does (assignment 9).</p>
 <ul>
-<li><b>Local optima.</b> For each instance, {num(count)} random solutions were improved by the <b>greedy local
-search</b> (Section 2.1) to {num(count)} local optima.</li>
-<li><b>Two similarity measures</b> (Section 2.2): the number of <b>common edges</b> and the number of <b>common
-selected nodes</b>.</li>
+<li><b>Local optima.</b> {num(count)} per instance, from random solutions by the <b>greedy local search</b>
+(Section 2.1).</li>
+<li><b>Two similarity measures</b> (Section 2.2): the number of <b>common edges</b> and of <b>common selected
+nodes</b>.</li>
 <li><b>Three versions of similarity</b> of every local optimum: (a) its <b>average similarity to all other local
 optima</b>; (b) its similarity to the <b>best of the {num(count)} local optima</b>; (c) its similarity to a <b>very good
 solution</b> generated by the best method so far: the best solution found by iterated local search (ILS) in assignment 6,
@@ -443,27 +459,25 @@ f = {both(lambda i: num(data.item(i, "very_good_objective")))} (TSPA / TSPB){lns
 itself is left out: it would be an outlier with 100 % similarity to itself.</li>
 <li><b>12 charts</b> (2 instances × 3 versions × 2 measures) show the similarity (y-axis) against the objective (x-axis);
 for each chart <b>Pearson’s correlation coefficient</b> r is computed (Table 3, Figures 2 and 3).</li>
-</ul>""")
-
-
-def method_pages(report: Report, data: Data) -> None:
-    m = SELECTED
-    n = len(data.nodes["TSPA"])
-    report.page(f"""
+</ul>
 <h2>2.1 Greedy local search</h2>
 <p>The <b>random starting solution</b> consists of m nodes drawn uniformly without repetition, in random order. The
 <b>neighbourhood</b> is the one of the local searches of assignments 3–7:</p>
 <ul>
 <li><b>2-opt</b> (intra-route): two edges (a, b) and (c, d) of the cycle without a common node are replaced by (a, c)
-and (b, d), which reverses the path between them;
-Δ = d(a, c) + d(b, d) − d(a, b) − d(c, d). There are m(m − 3) / 2 = {num(m * (m - 3) // 2)} such moves.</li>
+and (b, d), which reverses the path between them; Δ = d(a, c) + d(b, d) − d(a, b) − d(c, d);
+m(m − 3) / 2 = {num(m * (m - 3) // 2)} moves.</li>
 <li><b>Exchange</b> (inter-route): a selected node u with neighbours p and s is replaced by a node v that is not
-selected; Δ = d(p, v) + d(v, s) − d(p, u) − d(u, s) + c(v) − c(u). There are m(n − m) = {num(m * (n - m))} such
-moves.</li>
+selected; Δ = d(p, v) + d(v, s) − d(p, u) − d(u, s) + c(v) − c(u); m(n − m) = {num(m * (n - m))} moves.</li>
 </ul>
 <p>The search is <b>greedy</b>: in every iteration the {num(m * (m - 3) // 2 + m * (n - m))} moves are browsed in a new,
 uniformly random order, and the <b>first move with Δ &lt; 0</b> is applied. The search stops when a whole iteration
-finds no improving move; the solution is then a local optimum of the neighbourhood.</p>
+finds no improving move; the solution is then a local optimum of the neighbourhood.</p>""")
+
+
+def method_pages(report: Report, data: Data) -> None:
+    m = SELECTED
+    report.page(f"""
 <h2>2.2 Similarity measures</h2>
 <p>Let E(S) be the set of the m edges of the cycle S, as unordered pairs of nodes, and V(S) the set of its m selected
 nodes. For two solutions A and B:</p>
@@ -511,8 +525,10 @@ PSEUDOCODE = """<span class="c">Notation</span>
   until not improved
   return S                                    <span class="c">// no move improves: a local optimum</span>
 
-  2-OPT((a, b), (c, d))   remove (a, b), (c, d); add (a, c), (b, d)       Δ = d(a,c) + d(b,d) − d(a,b) − d(c,d)
-  EXCHANGE(u, v)          v replaces u between p and s                     Δ = d(p,v) + d(v,s) − d(p,u) − d(u,s) + c(v) − c(u)
+  2-OPT((a, b), (c, d)):  remove (a, b), (c, d); add (a, c), (b, d)
+                          Δ = d(a, c) + d(b, d) − d(a, b) − d(c, d)
+  EXCHANGE(u, v):         v (not selected) replaces u, which lies between p and s
+                          Δ = d(p, v) + d(v, s) − d(p, u) − d(u, s) + c(v) − c(u)
 
 <b>COMMON-EDGES</b>(A, B)
   count <- 0
@@ -540,9 +556,6 @@ PSEUDOCODE = """<span class="c">Notation</span>
 
 
 def algorithm_pages(report: Report, data: Data) -> None:
-    def summary_value(name: str, decimals: int = 0) -> str:
-        return both(lambda i: num(data.item(i, name), decimals))
-
     pairs = int(data.item("TSPA", "pairs"))
     report.page(f"""
 <h2>3. Algorithms (pseudocode)</h2>
@@ -552,62 +565,104 @@ def algorithm_pages(report: Report, data: Data) -> None:
 <li><b>Random order.</b> The moves are kept in one array and identified by their positions: two edge indices for 2-opt,
 and a position in the cycle and an index in the list of not selected nodes for an exchange. Every identifier stays a
 valid move after any move is applied, so the array is never rebuilt: each iteration draws the next move uniformly from
-the moves not yet browsed (Fisher–Yates shuffle, done lazily), whatever the order the array was left in. An iteration
-therefore costs one random draw and one evaluation of Δ per browsed move. A 2-opt move reverses the shorter of the two
-paths between the removed edges.</li>
-<li><b>Similarity.</b> Every solution is stored as a bit set of its selected nodes and the two neighbours of every node.
-Common nodes take a bitwise AND of four 64-bit words and a population count; common edges look up the {SELECTED} edges of
-one cycle among the neighbours in the other. All {num(pairs)} pairs of local optima were compared in
-{summary_value("similarity_ms", 1)} ms (TSPA / TSPB).</li>
-<li><b>Verification.</b> Tests on small random instances compared every Δ and every applied move with a direct computation
-and checked that an iteration applies each improving move with the same probability (χ² tests). Every one of the
-{num(sum(data.count(i) for i in INSTANCES))} local optima was checked to be a valid cycle of 100 distinct nodes with
-the reported objective, and the basic steepest local search with the same neighbourhood, run from it as an independent
-check, found no improving move. The report generator computes every r again from the similarities written by the
-program; the similarities and correlations were also recomputed with sets from the node lists of the local optima.</li>
-</ul>
-<h2>4. Computational experiment</h2>
-<ul>
-<li><b>Local optima.</b> {num(data.count("TSPA"))} runs of the greedy local search per instance, each from its own random
-solution (Mersenne Twister, seeded with the run number, the instance and seed 20260404).</li>
-<li><b>Very good solution.</b> The best solution of the {data.ils_runs} ILS runs of assignment 6, read from its evaluation files and
-checked again (objective {summary_value("very_good_objective")}, also a local optimum of the same neighbourhood).</li>
-<li><b>Environment.</b> AMD Ryzen 7 7840HS, Windows 11; GCC 16.2 (MSYS2 UCRT64), CMake Release build
-(<span class="nowrap">-O3 -march=x86-64-v2</span>), single thread.</li>
+the moves not yet browsed (a lazy Fisher–Yates shuffle), whatever order the array was left in. A 2-opt move reverses
+the shorter of the two paths between the removed edges.</li>
+<li><b>Similarity.</b> Every solution is stored as a bit set of its selected nodes and the two neighbours of each node.
+Common nodes: a bitwise AND of four 64-bit words and a population count; common edges: the {SELECTED} edges of one cycle
+looked up among the neighbours in the other. All {num(pairs)} pairs were compared in
+{both(lambda i: num(data.item(i, "similarity_ms"), 1))} ms (TSPA / TSPB).</li>
+<li><b>Verification.</b> Tests on small random instances compared every Δ and applied move with a direct computation
+and checked that an iteration picks each improving move with the same probability (χ² tests). All
+{num(sum(data.count(i) for i in INSTANCES))} local optima were checked to be valid cycles of 100 distinct nodes with the
+reported objective, on which the steepest local search with the same neighbourhood finds no improving move.
+The report generator recomputes every r from the program's similarities, and all similarities were recomputed
+independently from the node lists.</li>
 </ul>""")
 
 
-def results_pages(report: Report, data: Data) -> None:
-    def objective_cell(row: dict[str, str]) -> str:
-        return f"{num(float(row['avg']), 2)} ({num(float(row['min']))} – {num(float(row['max']))})"
+def objective_cell(row: dict[str, str]) -> str:
+    return f"{num(float(row['avg']), 2)} ({num(float(row['min']))} – {num(float(row['max']))})"
 
-    def range_cell(values: list[float], decimals: int = 0) -> str:
-        return f"{num(mean(values), decimals)} ({num(min(values), decimals)} – {num(max(values), decimals)})"
 
+def range_cell(values: list[float], decimals: int = 0) -> str:
+    """Average with the given decimals, and the range of values that are integers."""
+    return f"{num(mean(values), decimals)} ({num(min(values))} – {num(max(values))})"
+
+
+def experiment_page(report: Report, data: Data) -> None:
     def column(inst: str, name: str) -> list[float]:
         return [float(row[name]) for row in data.optima[inst]]
 
-    objective_rows = (
+    def rows(cells) -> str:
+        return "".join(f"<tr><th>{label}</th>" + "".join(f"<td>{cell(i)}</td>" for i in INSTANCES) + "</tr>"
+                       for label, cell in cells)
+
+    table1 = rows((
         (f"Greedy local search from random solutions: the {num(data.count('TSPA'))} local optima",
          lambda i: objective_cell(data.stats[i]["greedy_ls"])),
         ("Steepest local search from random solutions (assignment 6; same neighbourhood)",
          lambda i: objective_cell(data.lab06_stats[i]["local_search"])),
-        ("Iterated local search, ILS (assignment 6, 20 runs); its best solution is the very good solution",
+        (f"Iterated local search, ILS (assignment 6, {data.ils_runs} runs); its best solution is the very good solution",
          lambda i: objective_cell(data.lab06_stats[i]["ils"])),
-    )
-    table1 = "".join(f"<tr><th>{label}</th>" + "".join(f"<td>{cell(i)}</td>" for i in INSTANCES) + "</tr>"
-                     for label, cell in objective_rows)
-    work_rows = (
+    ))
+    table2 = rows((
         ("Running time of one run [ms]", lambda i: f"{float(data.times[i]['greedy_ls']['average_ms']):.2f} "
                                                    f"({float(data.times[i]['greedy_ls']['minimum_ms']):.2f} – "
                                                    f"{float(data.times[i]['greedy_ls']['maximum_ms']):.2f})"),
         ("Moves applied", lambda i: range_cell(column(i, "moves"), 1)),
         ("Moves browsed (Δ evaluated)", lambda i: range_cell(column(i, "browsed"))),
         ("Distinct local optima", lambda i: f"{num(data.item(i, 'distinct_local_optima'))} of {num(data.count(i))}"),
-    )
-    table2 = "".join(f"<tr><th>{label}</th>" + "".join(f"<td>{cell(i)}</td>" for i in INSTANCES) + "</tr>"
-                     for label, cell in work_rows)
+    ))
+    difference = {i: 100 * (float(data.stats[i]["greedy_ls"]["avg"]) / float(data.lab06_stats[i]["local_search"]["avg"]) - 1)
+                  for i in INSTANCES}
+    if all(d > 0 for d in difference.values()):
+        relation = f"higher by {both(lambda i: f'{difference[i]:.1f}')} %"
+    elif all(d < 0 for d in difference.values()):
+        relation = f"lower by {both(lambda i: f'{-difference[i]:.1f}')} %"
+    else:
+        relation = f"different by {both(lambda i: f'{difference[i]:+.1f}'.replace('-', '−'))} %"
+    all_distinct = all(int(data.item(i, "distinct_local_optima")) == data.count(i) for i in INSTANCES)
+    distinct_text = f" All {num(data.count('TSPA'))} local optima of each instance are different." if all_distinct else ""
+    report.page(f"""
+<h2>4. Computational experiment</h2>
+<ul>
+<li><b>Local optima.</b> {num(data.count("TSPA"))} runs of the greedy local search per instance, each from its own random
+solution (Mersenne Twister, seeded with the run number, the instance and seed 20260404).</li>
+<li><b>Very good solution.</b> The best solution of the {data.ils_runs} ILS runs of assignment 6, read from its evaluation
+files and checked again (objective {both(lambda i: num(data.item(i, "very_good_objective")))}, also a local optimum of
+the same neighbourhood).</li>
+<li><b>Environment.</b> AMD Ryzen 7 7840HS, Windows 11, mains power; GCC 16.2 (MSYS2 UCRT64), CMake Release build
+(<span class="nowrap">-O3 -march=x86-64-v2</span>), single thread.</li>
+</ul>
+<p>Table 1 compares the local optima with the solutions of earlier methods, and Table 2 shows the work of the greedy local
+search. The local optima of the greedy local search are of similar quality as those of the steepest local search of
+assignment 6, which uses the same neighbourhood: the average objective is {relation} (TSPA / TSPB).{distinct_text}</p>
+<table class="results">
+<caption>Table 1. Objective: average (minimum – maximum)</caption>
+<thead><tr><th>Method</th><th>TSPA</th><th>TSPB</th></tr></thead>
+<tbody>{table1}</tbody></table>
+<table class="results">
+<caption>Table 2. Greedy local search, per run: average (minimum – maximum)</caption>
+<thead><tr><th></th><th>TSPA</th><th>TSPB</th></tr></thead>
+<tbody>{table2}</tbody></table>
+<p>The running time includes the generation of the random solution. A run browses most moves near its end, where few moves
+improve: the last iteration browses all {num(int(data.item("TSPA", "neighbourhood_size")))} of them.</p>""")
 
+
+def fifths(data: Data, inst: str) -> list[list[int]]:
+    """The local optima divided into GROUPS groups of equal size by their objective, the best group first."""
+    order = sorted(range(data.count(inst)), key=lambda k: (data.objectives[inst][k], k))
+    size = data.count(inst) // GROUPS
+    return [order[g * size:(g + 1) * size] for g in range(GROUPS)]
+
+
+def group_mean(data: Data, inst: str, group: list[int], version: str, measure: str) -> float:
+    """Average similarity of a group of local optima (the best local optimum is not compared with itself)."""
+    column = f"best_{measure}" if version == "best_local_optimum" else f"{version}_{measure}"
+    return mean(float(data.optima[inst][k][column]) for k in group if data.optima[inst][k][column] != "")
+
+
+def results_pages(report: Report, data: Data) -> None:
     strongest = {i: min(((v, ms) for v in VERSIONS for ms in MEASURES), key=lambda k: data.r(i, *k)) for i in INSTANCES}
     rows = []
     for letter, version in zip("abc", VERSIONS):
@@ -625,43 +680,48 @@ def results_pages(report: Report, data: Data) -> None:
                              f"{num(float(row['maximum']), decimals)})</td>")
             rows.append(f'<tr class="member"><th>{MEASURE_NAMES[measure].capitalize()}</th>{"".join(cells)}</tr>')
     table3 = "".join(rows)
-    negatives = sum(data.r(i, v, ms) < 0 for i in INSTANCES for v in VERSIONS for ms in MEASURES)
     values = [data.r(i, v, ms) for i in INSTANCES for v in VERSIONS for ms in MEASURES]
+    negatives = sum(value < 0 for value in values)
 
-    difference = {i: 100 * (float(data.stats[i]["greedy_ls"]["avg"]) / float(data.lab06_stats[i]["local_search"]["avg"]) - 1)
-                  for i in INSTANCES}
-    if all(d > 0 for d in difference.values()):
-        relation = f"higher by {both(lambda i: f'{difference[i]:.1f}')} %"
-    elif all(d < 0 for d in difference.values()):
-        relation = f"lower by {both(lambda i: f'{-difference[i]:.1f}')} %"
-    else:
-        relation = f"different by {both(lambda i: f'{difference[i]:+.1f}'.replace('-', '−'))} %"
-    all_distinct = all(int(data.item(i, "distinct_local_optima")) == data.count(i) for i in INSTANCES)
-    distinct_text = (f" All {num(data.count('TSPA'))} local optima of each instance are different." if all_distinct else "")
+    rows = []
+    decreasing = 0
+    names = ["1 (best)"] + [str(g) for g in range(2, GROUPS)] + [f"{GROUPS} (worst)"]
+    for inst in INSTANCES:
+        groups = fifths(data, inst)
+        rows.append(f'<tr class="group"><th colspan="7">{inst}</th></tr>')
+        for name, group in zip(names, groups):
+            low, high = data.objectives[inst][group[0]], data.objectives[inst][group[-1]]
+            cells = "".join(f"<td>{num(group_mean(data, inst, group, v, ms), 1)}</td>" for v in VERSIONS for ms in MEASURES)
+            rows.append(f'<tr class="member"><th>{name}: {num(low)} – {num(high)}</th>{cells}</tr>')
+        for version in VERSIONS:
+            for measure in MEASURES:
+                means = [group_mean(data, inst, group, version, measure) for group in groups]
+                decreasing += all(a > b for a, b in zip(means, means[1:]))
+    table4 = "".join(rows)
+    columns = len(INSTANCES) * len(VERSIONS) * len(MEASURES)
+    size = data.count("TSPA") // GROUPS
+
     report.page(f"""
 <h2>5. Results</h2>
-<p>Table 1 compares the local optima with the solutions of earlier methods, and Table 2 shows the work of the greedy local
-search. The local optima of the greedy local search are of similar quality as those of the steepest local search of
-assignment 6, which uses the same neighbourhood: the average objective is {relation} (TSPA / TSPB).{distinct_text}</p>
-<table class="results">
-<caption>Table 1. Objective: average (minimum – maximum)</caption>
-<thead><tr><th>Method</th><th>TSPA</th><th>TSPB</th></tr></thead>
-<tbody>{table1}</tbody></table>
-<table class="results">
-<caption>Table 2. Greedy local search, per run: average (minimum – maximum)</caption>
-<thead><tr><th></th><th>TSPA</th><th>TSPB</th></tr></thead>
-<tbody>{table2}</tbody></table>
-<p>The running time includes the generation of the random solution. Each run browses many moves near the end, where few
-moves improve: the last iteration browses all {num(int(data.item("TSPA", "neighbourhood_size")))} of them.</p>
 <table class="results compact">
-<caption>Table 3. Pearson’s correlation coefficient r between the objective and the similarity, and the similarity:
-average (minimum – maximum) over the local optima. The strongest correlation of each instance is in bold.</caption>
+<caption>Table 3. Pearson’s correlation coefficient r between the objective and the similarity, and the similarity: average
+(minimum – maximum) over the local optima. The strongest correlation of each instance is in bold.</caption>
 <thead><tr><th rowspan="2">Similarity</th><th colspan="2">r</th><th colspan="2">Similarity (common edges or nodes)</th></tr>
 <tr><th>TSPA</th><th>TSPB</th><th>TSPA</th><th>TSPB</th></tr></thead>
 <tbody>{table3}</tbody></table>
 <p>{count_text(negatives, len(values)).capitalize()} correlation coefficients are negative, from {signed(max(values))} to
 {signed(min(values))}: on both instances and with both measures, <b>better local optima are more similar</b> to the other
-local optima, to the best local optimum and to the very good solution. Figures 2 and 3 show the 12 charts.</p>""")
+local optima, to the best local optimum and to the very good solution. Figures 2 and 3 show the 12 charts.</p>
+<table class="results compact">
+<caption>Table 4. Average similarity in each fifth of the local optima ordered by the objective ({num(size)} local optima
+each, the objective range after the number)</caption>
+<thead><tr><th rowspan="2">Fifth: objective</th><th colspan="2">(a) average similarity</th><th colspan="2">(b) to the best
+local optimum</th><th colspan="2">(c) to the very good solution</th></tr>
+<tr><th>edges</th><th>nodes</th><th>edges</th><th>nodes</th><th>edges</th><th>nodes</th></tr></thead>
+<tbody>{table4}</tbody></table>
+<p>Table 4 shows the relation without assuming that it is linear: in {count_text(decreasing, columns)} columns (instance,
+version and measure) the average similarity decreases from every fifth to the next, from the best local optima to the
+worst.</p>""")
     for number, inst in zip((2, 3), INSTANCES):
         report.page(f"""
 <div class="tablehead">Figure {number}. {inst}: similarity of the {num(data.count(inst))} local optima against their
@@ -682,9 +742,9 @@ def best_solution_pages(report: Report, data: Data) -> list[str]:
             route = read_route(inst, name)
             checked = checker_objective(data.checker[inst], route)
             if checked == reported:
-                status = f"f = {reported} · checker: {checked} ✓"
+                status = f"f = {num(reported)} · checker: {num(checked)} ✓"
             else:
-                found = "not a valid solution" if checked is None else f"checker {checked} ≠ {reported}"
+                found = "not a valid solution" if checked is None else f"checker {num(checked)} ≠ {num(reported)}"
                 status = f'<span class="bad">{found}</span>'
                 problems.append(f"{inst} {name}: {found}")
             cards.append(f'<div class="card"><div class="cardhead"><b>{inst}</b>: {title}</div>'
@@ -727,18 +787,16 @@ def conclusions_page(report: Report, data: Data, problems: list[str]) -> None:
                    f"and with the very good solution. The relation is far from deterministic: local optima of the same "
                    f"quality differ widely in their similarity (Figures 2 and 3).")
 
-    # The best and the worst SHARE % of the local optima: their average similarity to the other local optima.
-    def group_average(inst: str, measure: str, best: bool) -> float:
-        order = sorted(range(data.count(inst)), key=lambda k: data.objectives[inst][k])
-        size = data.count(inst) * SHARE // 100
-        chosen = order[:size] if best else order[-size:]
-        return mean(float(data.optima[inst][k][f"average_{measure}"]) for k in chosen)
+    groups = {i: fifths(data, i) for i in INSTANCES}
 
-    group_text = (f"<b>Good local optima resemble each other more than poor ones.</b> The {SHARE} % best local optima share "
-                  f"on average {both(lambda i: num(group_average(i, 'edges', True), 1))} edges and "
-                  f"{both(lambda i: num(group_average(i, 'nodes', True), 1))} selected nodes with the other local optima "
-                  f"(TSPA / TSPB), the {SHARE} % worst only {both(lambda i: num(group_average(i, 'edges', False), 1))} edges "
-                  f"and {both(lambda i: num(group_average(i, 'nodes', False), 1))} nodes.")
+    def fifth_mean(inst: str, measure: str, which: int) -> float:
+        return group_mean(data, inst, groups[inst][which], "average", measure)
+
+    group_text = (f"<b>Good local optima resemble each other more than poor ones.</b> The best fifth of the local optima "
+                  f"share on average {both(lambda i: num(fifth_mean(i, 'edges', 0), 1))} edges and "
+                  f"{both(lambda i: num(fifth_mean(i, 'nodes', 0), 1))} selected nodes with the other local optima "
+                  f"(TSPA / TSPB), the worst fifth only {both(lambda i: num(fifth_mean(i, 'edges', -1), 1))} edges and "
+                  f"{both(lambda i: num(fifth_mean(i, 'nodes', -1), 1))} nodes (Table 4).")
 
     nodes_level = both(lambda i: num(avg(i, "average", "nodes"), 1))
     edges_level = both(lambda i: num(avg(i, "average", "edges"), 1))
@@ -756,10 +814,6 @@ def conclusions_page(report: Report, data: Data, problems: list[str]) -> None:
             return "nodes"
         return "mixed"
 
-    def pair_values(version: str) -> str:
-        return (f"r = {' / '.join(signed(r(i, version, 'edges')) for i in INSTANCES)} for edges, "
-                f"{' / '.join(signed(r(i, version, 'nodes')) for i in INSTANCES)} for nodes")
-
     outcomes = {version: stronger_measure(version) for version in VERSIONS}
     if set(outcomes.values()) == {"edges"}:
         measure_heading = "Common edges correlate more strongly with the objective than common nodes."
@@ -768,12 +822,22 @@ def conclusions_page(report: Report, data: Data, problems: list[str]) -> None:
     else:
         measure_heading = "Which measure correlates more strongly depends on the version."
     clauses = []
-    for version in VERSIONS:
-        outcome = outcomes[version]
-        what = "neither measure on both instances" if outcome == "mixed" else f"common {outcome}"
-        clauses.append(f"{VERSION_NAMES[version]}: {what} ({pair_values(version)})")
+    for index, version in enumerate(VERSIONS):
+        edges = " / ".join(signed(r(i, version, "edges")) for i in INSTANCES)
+        nodes = " / ".join(signed(r(i, version, "nodes")) for i in INSTANCES)
+        where = f"in the {VERSION_NAMES[version]}"
+        values = "TSPA / TSPB: r =" if index == 0 else "r ="
+        if outcomes[version] == "edges":
+            clauses.append(f"{where}, common edges correlated more strongly ({values} {edges}, against {nodes} for "
+                           f"nodes)")
+        elif outcomes[version] == "nodes":
+            clauses.append(f"{where}, common nodes correlated more strongly ({values} {nodes}, against {edges} for "
+                           f"edges)")
+        else:
+            clauses.append(f"{where}, neither measure was stronger on both instances ({values} {edges} for edges, "
+                           f"{nodes} for nodes)")
     listed = "; ".join(clauses)
-    measure_text = f"<b>{measure_heading}</b> " + listed[0].upper() + listed[1:] + " (TSPA / TSPB)."
+    measure_text = f"<b>{measure_heading}</b> " + listed[0].upper() + listed[1:] + "."
 
     weakest_count = sum(abs(r(i, "best_local_optimum", ms)) < min(abs(r(i, "average", ms)), abs(r(i, "very_good", ms)))
                         for i in INSTANCES for ms in MEASURES)
@@ -806,8 +870,8 @@ def conclusions_page(report: Report, data: Data, problems: list[str]) -> None:
                         "that two good parents have in common are likely parts of even better solutions. A recombination "
                         "operator that keeps the common nodes and edges of the parents and rebuilds the rest (assignment 9) "
                         "therefore starts close to good solutions, and so do perturbations that change only a small part of a "
-                        "good solution, as in ILS and LNS. The nodes are the more stable part, so keeping the common selected "
-                        "nodes should rarely lose anything.")
+                        "good solution, as in ILS and LNS. The selected nodes are the more stable part: the nodes that both "
+                        "parents select are the safer part to keep.")
     checked = ("All solutions shown in Section 6 were checked with the provided solution checker (its node data and "
                "formulas, applied to the node lists): every one is a valid solution and the checker objective equals the "
                "reported one." if not problems else
@@ -869,7 +933,7 @@ svg.figure text.axis { font-size: 9.5px; fill: #52514e; }
 .chart .cardhead { display: flex; justify-content: space-between; border-bottom: 0.5pt solid #e1e0d9; margin-bottom: 1mm; }
 .diagrams { display: grid; grid-template-columns: 1fr 1fr; gap: 2.2mm 5mm; }
 svg.diagram { width: 100%; height: auto; display: block; border: 0.5pt solid #e1e0d9; border-radius: 1mm; }
-.cards2 { display: grid; grid-template-columns: 1fr 1fr; gap: 2mm 6mm; margin-bottom: 3mm; }
+.cards2 { display: grid; grid-template-columns: 1fr 1fr; gap: 2mm 10mm; margin-bottom: 2.5mm; }
 .rowtitle { font-weight: 650; font-size: 9.6pt; margin: 2.5mm 0 1.2mm; }
 .legend { font-size: 8.2pt; margin: 0 0 2.5mm; display: flex; flex-wrap: wrap; align-items: center; gap: 1mm 3.5mm; }
 .legend .key { display: inline-flex; align-items: center; gap: 1mm; }
@@ -906,6 +970,7 @@ def build_html() -> tuple[str, list[str]]:
     first_page(report, data)
     method_pages(report, data)
     algorithm_pages(report, data)
+    experiment_page(report, data)
     results_pages(report, data)
     problems = best_solution_pages(report, data)
     conclusions_page(report, data, problems)
