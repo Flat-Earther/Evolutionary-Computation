@@ -1,0 +1,17 @@
+item,value
+local_optima,1000
+distinct_local_optima,1000
+neighbourhood_size,14850
+moves_average,420.12
+moves_minimum,339.00
+moves_maximum,498.00
+browsed_average,97852.52
+best_run,319
+best_objective,50527
+very_good_source,lab-06-msls-and-ils/evaluation/results/TSPB_ils.csv
+very_good_objective,48150
+very_good_local_optimum,1
+best_very_good_common_edges,59
+best_very_good_common_nodes,89
+pairs,499500
+similarity_ms,141.2

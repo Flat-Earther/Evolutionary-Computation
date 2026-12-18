@@ -1,0 +1,7 @@
+similarity_to,measure,points,pearson,average,minimum,maximum
+average,edges,1000,-0.657549,41.3912,36.0190,46.5245
+average,nodes,1000,-0.497184,81.9000,77.6877,85.2653
+best_local_optimum,edges,999,-0.349533,46.1421,31.0000,61.0000
+best_local_optimum,nodes,999,-0.429293,83.5936,75.0000,91.0000
+very_good,edges,1000,-0.586253,46.3560,31.0000,61.0000
+very_good,nodes,1000,-0.633453,81.4830,72.0000,90.0000
