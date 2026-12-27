@@ -20,7 +20,7 @@ The repository contains solutions and reports for the following assignments:
 | 07         | Large Neighborhood Search                                                 | Finished    |
 | 08         | Global convexity (fitness-distance/similarity correlations) tests         | Finished    |
 | 09         | Hybrid evolutionary algorithm                                             | Finished    |
-| 10         | Own method                                                                | Not started |
+| 10         | Own method                                                                | Finished    |
 
 Each assignment is developed independently and contains its own implementation, evaluation materials, and report.
 
@@ -433,6 +433,29 @@ The complete implementation, evaluation artifacts, report generator, and report 
 lab-09-hybrid-evolutionary/
 lab-09-hybrid-evolutionary/generate_report.py
 lab-09-hybrid-evolutionary/report.pdf
+```
+
+---
+
+# Lab 10 - Own Method
+
+The tenth laboratory proposes HEA-PX, an improved hybrid evolutionary algorithm that lowers both the average and the best result of the earlier labs on both instances, with the same running time. It is the steady-state HEA of Lab 09 with three changes:
+
+* **partition crossover** (new) - the connected components of the graph of edges in which the parents differ; every component that exactly two common edges leave can be taken from the second parent without splitting the cycle, and a dynamic programming over the change of the number of nodes chooses the components that give the best offspring with 100 nodes;
+* **SubpathRepair** (instead of operator 2 with mutation) - operator 2 of Lab 09 that also removes a random subpath of 2-10 kept nodes before the LNS repair;
+* **operator 1, SubpathRepair and the partition crossover used together** (probabilities 0.4, 0.3 and 0.3) with a population of 60 instead of 20.
+
+HEA-PX averages 71,486.8 on TSPA and 48,157.8 on TSPB, against 71,504.3 and 48,180.9 for the best earlier method (HEA with operator 3 and a population of 40). Its best solutions are 71,484 (equal to the best earlier solution) and 48,149 (better than the earlier 48,150), reached in 17 and 7 of its 20 runs. An exact check by integer programming proves both of them optimal; it uses SciPy with the HiGHS solver in Python and is only a verification tool, not part of the method. Six versions of 50 runs each show what every change contributes. In 10 runs with 20 times the time limit, the median run found its last new best solution within the normal time limit.
+
+The evaluation records the same data as in Lab 09, together with the statistics of the partition crossover, an example of the three operators and the comparison of versions. The report compares HEA-PX with MSLS and ILS (Lab 06), LNS (Lab 07) and HEA (Lab 09), with significance tests.
+
+The complete implementation, evaluation artifacts, exact check, report generator, and report are available in:
+
+```text
+lab-10-own-method/
+lab-10-own-method/exact/
+lab-10-own-method/generate_report.py
+lab-10-own-method/report.pdf
 ```
 
 ---

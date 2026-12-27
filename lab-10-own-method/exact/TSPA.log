@@ -1,0 +1,50 @@
+[    0.1s] LP round 0: bound 68453.00, cuts 112, added 112
+[    0.5s] LP round 1: bound 69794.50, cuts 218, added 106
+[    1.2s] LP round 2: bound 70518.00, cuts 321, added 103
+[    2.6s] LP round 3: bound 70761.50, cuts 421, added 100
+[    4.5s] LP round 4: bound 70820.12, cuts 431, added 10
+[    6.5s] LP round 5: bound 70942.00, cuts 562, added 131
+[    9.5s] LP round 6: bound 70966.14, cuts 664, added 102
+[   13.4s] LP round 7: bound 71044.88, cuts 670, added 6
+[   17.2s] LP round 8: bound 71065.20, cuts 671, added 1
+[   21.2s] LP round 9: bound 71065.30, cuts 767, added 96
+[   26.0s] LP round 10: bound 71082.75, cuts 768, added 1
+[   30.6s] LP round 11: bound 71082.75, cuts 882, added 114
+[   36.3s] LP round 12: bound 71126.83, cuts 886, added 4
+[   41.8s] LP round 13: bound 71141.83, cuts 977, added 91
+[   48.2s] LP round 14: bound 71165.75, cuts 978, added 1
+[   54.4s] LP round 15: bound 71167.25, cuts 1102, added 124
+[   61.8s] LP round 16: bound 71209.50, cuts 1103, added 1
+[   69.6s] LP round 17: bound 71209.83, cuts 1178, added 75
+[   78.0s] LP round 18: bound 71245.00, cuts 1179, added 1
+[   86.0s] LP round 19: bound 71245.04, cuts 1225, added 46
+[   94.5s] LP round 20: bound 71264.90, cuts 1228, added 3
+[  103.1s] LP round 21: bound 71271.89, cuts 1229, added 1
+[  112.1s] LP round 22: bound 71272.52, cuts 1314, added 85
+[  121.7s] LP round 23: bound 71279.12, cuts 1315, added 1
+[  131.2s] LP round 24: bound 71287.62, cuts 1403, added 88
+[  141.2s] LP round 25: bound 71305.12, cuts 1523, added 120
+[  152.0s] LP round 26: bound 71319.18, cuts 1525, added 2
+[  162.8s] LP round 27: bound 71319.66, cuts 1590, added 65
+[  174.6s] LP round 28: bound 71333.73, cuts 1658, added 68
+[  187.2s] LP round 29: bound 71345.00, cuts 1659, added 1
+[  199.9s] LP round 30: bound 71350.97, cuts 1660, added 1
+[  212.5s] LP round 31: bound 71353.24, cuts 1750, added 90
+[  225.9s] LP round 32: bound 71364.16, cuts 1816, added 66
+[  240.3s] LP round 33: bound 71374.32, cuts 1872, added 56
+[  254.6s] LP round 34: bound 71387.88, cuts 1926, added 54
+[  269.3s] LP round 35: bound 71388.00, cuts 2024, added 98
+[  284.9s] LP round 36: bound 71390.00, cuts 2025, added 1
+[  300.3s] LP round 37: bound 71391.50, cuts 2026, added 1
+[  317.8s] LP round 38: bound 71391.60, cuts 2077, added 51
+[  333.9s] LP round 39: bound 71393.24, cuts 2078, added 1
+[  349.8s] LP round 40: bound 71393.25, cuts 2123, added 45
+[  367.1s] LP round 41: bound 71394.19, cuts 2164, added 41
+[  383.9s] LP round 42: bound 71394.70, cuts 2165, added 1
+[  400.9s] LP round 43: bound 71395.55, cuts 2207, added 42
+[  419.4s] LP round 44: bound 71395.57, cuts 2207, added 0
+[  427.7s] LP value 71395.5714, dual bound 71395.5714; max |r - bound marginals| 4.89e-11
+[  427.7s] bound 71395.57; gap to 71483: 87.43
+[  427.7s] known route: 100 nodes (100 distinct), objective 71484; max |degree residual| 0.0e+00, smallest cut slack 0.000 over 2207 cuts; sum of its reduced costs -33677.57 <= objective - bound 88.43; edges with reduced cost above the gap: 0
+[  427.8s] reduced-cost fixing keeps 594 of 19900 edges
+[  430.0s] PROVED: no solution with objective below 71484 (MILP infeasible after 0 rounds, 2207 cuts)
