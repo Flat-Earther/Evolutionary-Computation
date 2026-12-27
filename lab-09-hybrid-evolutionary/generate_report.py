@@ -312,7 +312,9 @@ def both(values) -> str:
 
 
 def count_text(count: int, total: int) -> str:
-    return f"all {total}" if count == total else f"{count} of the {total}"
+    if count == total:
+        return "both" if total == 2 else f"all {total}"
+    return f"{count} of the {total}"
 
 
 def capital(text: str) -> str:
@@ -457,13 +459,12 @@ def operators_figure(data: Data, inst: str) -> str:
     mut_objective, mut = example["operator_2_mutated_offspring"]
     mut_ls_objective, mut_ls = example["operator_2_mutated_local_optimum"]
     cells = [
-        cell("First parent x", first_objective, first, f"{len(first_nodes - second_nodes)} nodes not selected by z"),
-        cell("Second parent z", second_objective, second,
-             f"{len(common_nodes)} common nodes, {len(common_edges)} common edges"),
-        cell("Operator 1", op1_objective, op1, f"the common parts and {m - len(common_nodes)} random nodes"),
+        cell("First parent x", first_objective, first, f"{len(common_nodes)} common nodes"),
+        cell("Second parent z", second_objective, second, f"{len(common_edges)} common edges"),
+        cell("Operator 1", op1_objective, op1, f"{m - len(common_nodes)} random nodes"),
         cell("Operator 1 + local search", op1_ls_objective, op1_ls,
-             f"{len(edge_set(op1_ls) & common_edges)} of the {len(common_edges)} common edges kept"),
-        cell("Operator 2", op2_objective, op2, f"{m - len(common_nodes)} nodes inserted; {of_first(op2)} edges of x"),
+             f"{len(edge_set(op1_ls) & common_edges)} common edges"),
+        cell("Operator 2", op2_objective, op2, f"{m - len(common_nodes)} inserted, {of_first(op2)} edges of x"),
         cell("Operator 2 + local search", op2_ls_objective, op2_ls, f"{of_first(op2_ls)} edges of x"),
         cell("Operator 2 + mutation", mut_objective, mut, f"{of_first(mut)} edges of x"),
         cell("Operator 2 + mutation + local search", mut_ls_objective, mut_ls, f"{of_first(mut_ls)} edges of x"),
@@ -778,9 +779,9 @@ changes it only locally, and the mutation keeps it from returning to x.</li>
 <p>Local optima of the same neighbourhood share most of their nodes but fewer edges. In the example of Figure 1 the
 parents have {both(lambda i: str(data.parents(i)[0]))} common nodes and {both(lambda i: str(data.parents(i)[1]))} common
 edges (TSPA / TSPB, two random local optima of each instance). Operator 1 therefore joins
-{both(lambda i: str(SELECTED - data.parents(i)[1]))} paths at random, and its offspring is
-{both(lambda i: f"{data.example[i]['operator_1_offspring'][0] / data.parents(i)[2]:.1f}")} times as long as the
-parents on average. Operator 2 inserts only {both(lambda i: str(SELECTED - data.parents(i)[0]))} nodes into an almost
+{both(lambda i: str(SELECTED - data.parents(i)[1]))} paths at random, and the objective of its offspring is
+{both(lambda i: f"{data.example[i]['operator_1_offspring'][0] / data.parents(i)[2]:.1f}")} times the average objective
+of the parents. Operator 2 inserts only {both(lambda i: str(SELECTED - data.parents(i)[0]))} nodes into an almost
 complete cycle.</p>
 <h2>2.2 Versions and diversification</h2>
 <ul>
@@ -990,10 +991,12 @@ populations of {SIZES[0]} and {SIZES[-1]} for all five versions (Table 6), {RUNS
 </ul>""")
 
 
-def hea_rows(cells, columns: int, title: str = f"HEA, population of {POPULATION}") -> str:
+def hea_rows(cells, columns: int, title: str = f"HEA, population of {POPULATION}", short: bool = False) -> str:
+    """Table rows of all versions of HEA; short labels for wide tables (LS = local search)."""
     rows = [f'<tr class="group"><th colspan="{columns}">{title}</th></tr>']
     for method in HEA:
-        rows.append(f'<tr class="member"><th>{LABEL[method]}</th>{cells(method)}</tr>')
+        label = capital(SHORT[method]) if short else LABEL[method]
+        rows.append(f'<tr class="member"><th class="nowrap">{label}</th>{cells(method)}</tr>')
     return "".join(rows)
 
 
@@ -1033,20 +1036,20 @@ population of HEA</caption>
         cells = []
         for inst in INSTANCES:
             row = data.iterations[inst][method]
-            cells.append(f"<td>{num(float(row['average']), 1)} ({num(float(row['minimum']))} – {num(float(row['maximum']))})"
+            cells.append(f"<td>{num(float(row['average']))} ({num(float(row['minimum']))} – {num(float(row['maximum']))})"
                          f'</td><td class="num">{float(row["accepted_average"]):.1f}</td><td class="num">'
                          f'{data.copies(inst, method):.0f} %</td><td class="num">{float(row["improvements_average"]):.1f}</td>')
         return "".join(cells)
 
     shares = {i: data.operator1_shares(i) for i in INSTANCES}
     report.page(f"""
-<table class="results times compact">
+<table class="results times compact small">
 <caption>Table 3. Offspring generated in one run: average (minimum – maximum); average numbers of accepted offspring and of
-new best solutions; percentage of offspring rejected as copies of members</caption>
+new best solutions; percentage of offspring rejected as copies of members (LS = local search)</caption>
 <thead><tr><th rowspan="2">Version</th><th colspan="4">TSPA</th><th colspan="4">TSPB</th></tr>
 <tr><th>offspring</th><th class="num">accepted</th><th class="num">copies</th><th class="num">new best</th><th>offspring</th>
 <th class="num">accepted</th><th class="num">copies</th><th class="num">new best</th></tr></thead>
-<tbody>{hea_rows(offspring_cells, 9)}</tbody></table>
+<tbody>{hea_rows(offspring_cells, 9, short=True)}</tbody></table>
 <p>Half of the offspring of operator 3 came from operator 1 ({both(lambda i: f"{shares[i][0]:.1f}")} %), and they were
 {both(lambda i: f"{shares[i][1]:.0f}")} % of its accepted offspring and {both(lambda i: f"{shares[i][2]:.0f}")} % of its new
 best solutions (TSPA / TSPB). For comparison, ILS performed {both(lambda i: num(data.ils_iterations[i], 1))} iterations
@@ -1074,8 +1077,8 @@ similarity of local optima in assignment 8.</p>
 local search, against {both(lambda i: f"{data.tenth(i, OP1):.1f}")} with operator 1. An offspring of operator 2 is the
 first parent with a few nodes replaced, so local search often leads it back to a member of the population:
 {both(lambda i: f"{data.copies(i, OP2):.0f}")} % of its offspring were copies (Table 3). Half of the runs found their last
-new best solution before {both(lambda i: num(data.last_best(i, OP2), 1))} ms, and the rest of the run was wasted. This
-is premature convergence. With the <b>mutation</b>, the members are as similar at the end, but the perturbed offspring
+new best solution before {both(lambda i: num(data.last_best(i, OP2), 1))} ms and did not improve in the rest of the run.
+This is premature convergence. With the <b>mutation</b>, the members are as similar at the end, but the perturbed offspring
 are different local optima: only {both(lambda i: f"{data.copies(i, OP2_MUT):.0f}")} % were copies, and the runs kept
 finding better solutions until {both(lambda i: num(data.last_best(i, OP2_MUT), 1))} ms (median).</p>
 <div class="tablehead">Figure 3. Average number of common edges of two members of the population against time (mean over
@@ -1084,11 +1087,11 @@ the {RUNS} runs)</div>
 <table class="results times compact">
 <caption>Table 4. Similarity of the population: average common edges of two members after a tenth of the time limit and at
 the end, average common nodes at the end (means over the runs), and the median time of the last new best solution
-in ms</caption>
-<thead><tr><th rowspan="2">Version</th><th colspan="4" class="num">TSPA</th><th colspan="4" class="num">TSPB</th></tr>
+in ms (LS = local search)</caption>
+<thead><tr><th rowspan="2">Version</th><th colspan="4" class="center">TSPA</th><th colspan="4" class="center">TSPB</th></tr>
 <tr><th class="num">edges, 1/10</th><th class="num">edges, end</th><th class="num">nodes, end</th><th class="num">last best</th>
 <th class="num">edges, 1/10</th><th class="num">edges, end</th><th class="num">nodes, end</th><th class="num">last best</th></tr>
-</thead><tbody>{hea_rows(cells, 9)}</tbody></table>""")
+</thead><tbody>{hea_rows(cells, 9, short=True)}</tbody></table>""")
 
 
 def trajectory_page(report: Report, data: Data) -> None:
@@ -1136,11 +1139,14 @@ def experiment_page(report: Report, data: Data) -> None:
 
     heads = "".join(f'<th class="num">{size}</th>' for size in SIZES)
     restarts = both(lambda i: f"{data.experiment(i, 'hea_op2_restart_ls', 'restarts_average'):.1f}")
+    threshold = "hea_op2_threshold_ls"
+    rejected = both(lambda i: f"{100 * data.experiment(i, threshold, 'copies_average') / data.experiment(i, threshold, 'iterations_average'):.0f}")
     report.page(f"""
 <h2>5.3 Additional experiments</h2>
 <p><b>Mechanisms against premature convergence.</b> Table 5 compares the mutation with the other mechanisms of Section
-2.2, all with operator 2 and local search. With restarts, a run restarted its population {restarts} times on average
-(TSPA / TSPB). For the similarity threshold, the rejected offspring include those that were too similar to a member.</p>
+2.2, all with operator 2 and local search. With restarts, a run replaced its population {restarts} times on average
+(TSPA / TSPB). The similarity threshold rejected {rejected} % of the offspring, because most offspring of operator 2 had
+{THRESHOLD} or more common edges with a member, so few new solutions entered the population.</p>
 <table class="results times compact">
 <caption>Table 5. Operator 2 with local search and different mechanisms against premature convergence: objective, average
 (minimum – maximum); average number of offspring; percentage of rejected offspring. The lowest average in bold</caption>
@@ -1153,8 +1159,8 @@ def experiment_page(report: Report, data: Data) -> None:
 <table class="results times compact">
 <caption>Table 6. Average objective for different population sizes; the lowest average of each version and instance in
 bold</caption>
-<thead><tr><th rowspan="2">Version</th><th colspan="{len(SIZES)}" class="num">TSPA</th><th colspan="{len(SIZES)}"
-class="num">TSPB</th></tr><tr>{heads}{heads}</tr></thead>
+<thead><tr><th rowspan="2">Version</th><th colspan="{len(SIZES)}" class="center">TSPA</th><th colspan="{len(SIZES)}"
+class="center">TSPB</th></tr><tr>{heads}{heads}</tr></thead>
 <tbody>{hea_rows(size_cells, 1 + 2 * len(SIZES), "HEA, population size:")}</tbody></table>""")
 
 
@@ -1180,7 +1186,7 @@ def best_solution_pages(report: Report, data: Data) -> list[str]:
                 same.append(NAME[method])
             elif reported == ils_objective:
                 tied.append((NAME[method], len(edge_set(route) & ils_edges)))
-            cards.append(f'<div class="card"><div class="cardhead"><b>{LABEL[method]}</b></div>'
+            cards.append(f'<div class="card"><div class="cardhead"><b>{capital(SHORT[method])}</b></div>'
                          f'<div class="status">{status}</div>{embedded_plot(inst, method, LABEL[method])}'
                          f'<div class="nodes">{" ".join(str(node) for node in route)}</div></div>')
         remarks = []
@@ -1191,9 +1197,9 @@ def best_solution_pages(report: Report, data: Data) -> list[str]:
             remarks.append(f"The best solution of {name} is a different cycle with the same objective ({common} common "
                            f"edges with it).")
         report.page(f"<h2>6. Best solutions — {inst}</h2><p>The best solution of every version of HEA (the lowest objective "
-                    f"in {RUNS} runs), as plotted by the program, with its objective f, the objective computed by the "
-                    f"solution checker and the node list. Node indices start from 0; the cycle returns from the last listed "
-                    f"node to the first. {' '.join(remarks)}</p>{plot_legend(data.nodes[inst])}"
+                    f"in {RUNS} runs; LS = local search), as plotted by the program, with its objective f, the objective "
+                    f"computed by the solution checker and the node list. Node indices start from 0; the cycle returns from "
+                    f"the last listed node to the first. {' '.join(remarks)}</p>{plot_legend(data.nodes[inst])}"
                     f'<div class="cards3">{"".join(cards)}</div>')
     return problems
 
@@ -1222,26 +1228,26 @@ def conclusions_page(report: Report, data: Data, problems: list[str]) -> None:
         value(i, winner) < min(value(i, m) for m in previous) for i in INSTANCES)
     best_lns = {i: min((LNS, LNS_REGIONS), key=lambda m: value(i, m)) for i in INSTANCES}
     if leads:
-        best_text = (f"<b>HEA with {NAME[winner]} is the best method of assignments 6–9.</b> Its average "
+        best_text = (f"<b>HEA with {NAME[winner]} is the best method of all assignments.</b> Its average "
                      f"objective, {avg(winner)} (TSPA / TSPB), was below that of ILS ({avg(ILS)}) and of the best version "
                      f"of LNS on each instance ({both(lambda i: num(value(i, best_lns[i]), 2))}). It reached the best "
                      f"known objective, {both(lambda i: num(data.best_known(i)))}, in {both(lambda i: str(data.hits(i, winner)))} "
-                     f"of its {RUNS} runs; ILS reached it in {both(lambda i: str(data.hits(i, ILS)))} runs.")
+                     f"of its {RUNS} runs, ILS in {both(lambda i: str(data.hits(i, ILS)))}.")
     else:
         best_text = (f"<b>The best versions of HEA</b> were {SHORT[best_hea['TSPA']]} on TSPA ({num(value('TSPA', best_hea['TSPA']), 2)}) "
                      f"and {SHORT[best_hea['TSPB']]} on TSPB ({num(value('TSPB', best_hea['TSPB']), 2)}); ILS averaged {avg(ILS)}.")
 
     worst_hea = {i: max(HEA, key=lambda m: value(i, m)) for i in INSTANCES}
     msls_text = (f"<b>Every version of HEA is much better than MSLS</b> in the same time: even the weakest one "
-                 f"({SHORT[worst_hea['TSPA']]}, {avg(worst_hea['TSPA'])}) beat MSLS ({avg(MSLS)})."
+                 f"({NAME[worst_hea['TSPA']]}, {avg(worst_hea['TSPA'])}) beat MSLS ({avg(MSLS)})."
                  if all(value(i, worst_hea[i]) < value(i, MSLS) for i in INSTANCES) and worst_hea['TSPA'] == worst_hea['TSPB']
                  else "")
 
     ls_versions = [m for m in HEA if m != OP2_PLAIN]
     op2_worst = all(max(ls_versions, key=lambda m: value(i, m)) == OP2 for i in INSTANCES)
     premature_text = (f"<b>Operator 2 converges prematurely.</b> After a tenth of the time two members of its population "
-                      f"shared {both(lambda i: f'{data.tenth(i, OP2):.1f}')} of 100 edges, with operator 1 "
-                      f"{both(lambda i: f'{data.tenth(i, OP1):.1f}')} (Figure 3); {both(lambda i: f'{data.copies(i, OP2):.0f}')} % "
+                      f"shared {both(lambda i: f'{data.tenth(i, OP2):.1f}')} of 100 edges (operator 1: "
+                      f"{both(lambda i: f'{data.tenth(i, OP1):.1f}')}, Figure 3); {both(lambda i: f'{data.copies(i, OP2):.0f}')} % "
                       f"of its offspring were copies of members, and half of the runs found their last new best solution "
                       f"before {both(lambda i: num(data.last_best(i, OP2), 1))} ms. Its offspring keep most of the first "
                       f"parent, so local search often returns to a member. "
@@ -1250,17 +1256,20 @@ def conclusions_page(report: Report, data: Data, problems: list[str]) -> None:
 
     mechanism_values = {method: avg(method) if method in HEA else both(lambda i: num(data.experiment(i, method), 2))
                         for method, _ in MECHANISMS}
+    restarts = both(lambda i: f"{data.experiment(i, 'hea_op2_restart_ls', 'restarts_average'):.1f}")
     mutation_best = all(min((m for m, _ in MECHANISMS), key=lambda m: data.experiment(i, m)) == OP2_MUT for i in INSTANCES)
-    mutation_text = (f"<b>Mutation removes the premature convergence of operator 2.</b> With the perturbation of ILS before "
-                     f"local search only {both(lambda i: f'{data.copies(i, OP2_MUT):.0f}')} % of the offspring were copies, "
+    mutation_text = (f"<b>Mutation keeps operator 2 from stagnating.</b> Its population becomes as similar (Figure 3), but "
+                     f"with the perturbation of ILS before local search only {both(lambda i: f'{data.copies(i, OP2_MUT):.0f}')} % "
+                     f"of the offspring were copies, "
                      f"the median time of the last new best solution rose to {both(lambda i: num(data.last_best(i, OP2_MUT), 1))} ms, "
                      f"and the average fell to {avg(OP2_MUT)}: {against(OP2_MUT)}. "
                      + ("It was the best of the mechanisms tested with operator 2 (Table 5): " if mutation_best else
                         "The other mechanisms tested with operator 2 (Table 5) gave: ")
                      + f"restarts {mechanism_values['hea_op2_restart_ls']}, crowding {mechanism_values['hea_op2_crowding_ls']} "
                        f"and the similarity threshold {mechanism_values['hea_op2_threshold_ls']}, against {avg(OP2)} without "
-                       f"any mechanism. Restarts and crowding keep the population diverse but do not change what operator 2 "
-                       f"produces from similar parents; the mutation changes the offspring itself.")
+                       f"any mechanism. Restarts brought new local optima into the population only {restarts} times per "
+                       f"run, and crowding changes only which member is replaced, while the mutation changes every "
+                       f"offspring.")
 
     operator1_text = (f"<b>Operator 1 is the better operator of the assignment.</b> With local search it averaged {avg(OP1)}: "
                       f"{against(OP1)}. Its offspring are far from local optima (f = "
@@ -1292,10 +1301,11 @@ def conclusions_page(report: Report, data: Data, problems: list[str]) -> None:
     smallest_worse = sum(data.experiment(i, sized(m, SIZES[0])) > data.experiment(i, m) for i, m in cases)
     spread = both(lambda i: num(max(data.experiment(i, sized(OP2_MUT, s)) for s in SIZES) -
                                 min(data.experiment(i, sized(OP2_MUT, s)) for s in SIZES), 1))
-    size_text = (f"<b>A larger population helps the versions that converge prematurely.</b> {SIZES[-1]} members gave the "
-                 f"lowest average in {count_text(largest, len(cases))} cases of Table 6, e.g. "
-                 f"{both(lambda i: num(data.experiment(i, sized(OP2, SIZES[-1])), 2))} for operator 2 with local search and "
-                 f"{both(lambda i: num(data.experiment(i, sized(OP3, SIZES[-1])), 2))} for operator 3. With {SIZES[0]} members "
+    size_text = (f"<b>A population of {SIZES[-1]} was better than {POPULATION} for most versions.</b> {SIZES[-1]} members gave "
+                 f"the lowest average in {count_text(largest, len(cases))} cases of Table 6, e.g. "
+                 f"{both(lambda i: num(data.experiment(i, sized(OP2, SIZES[-1])), 2))} for operator 2 with local search "
+                 f"(with {POPULATION}: {avg(OP2)}) and {both(lambda i: num(data.experiment(i, sized(OP3, SIZES[-1])), 2))} "
+                 f"for operator 3. With {SIZES[0]} members "
                  f"the average was worse than with {POPULATION} in {count_text(smallest_worse, len(cases))} cases. Operator 2 "
                  f"with mutation hardly depends on the size (the averages differ by at most {spread}).")
 
@@ -1350,9 +1360,11 @@ table.results tr.group th { border-top: 0.9pt solid #c3c2b7; font-weight: 650; }
 table.results tr.member th { font-weight: 500; padding-left: 6mm; }
 table.results td { white-space: nowrap; }
 table.results td.num, table.results th.num { text-align: right; }
+table.results th.center { text-align: center; }
 table.results td.best { font-weight: 700; }
 table.times { font-size: 8.4pt; }
 table.compact th, table.compact td { padding-left: 1.2mm; padding-right: 1.2mm; }
+table.small { font-size: 8.1pt; }
 .tablehead { font-weight: 650; font-size: 9.2pt; margin: 0 0 1.5mm; }
 svg.figure { width: 100%; height: auto; display: block; margin-bottom: 2mm; }
 svg.figure text { font-family: "Segoe UI", system-ui, sans-serif; fill: #0b0b0b; font-variant-numeric: tabular-nums; }

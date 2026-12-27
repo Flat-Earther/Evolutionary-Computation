@@ -19,7 +19,7 @@ The repository contains solutions and reports for the following assignments:
 | 06         | Multiple Start Local Search (MSLS) and Iterated Local Search (ILS)        | Finished    |
 | 07         | Large Neighborhood Search                                                 | Finished    |
 | 08         | Global convexity (fitness-distance/similarity correlations) tests         | Finished    |
-| 09         | Hybrid evolutionary algorithm                                             | Not started |
+| 09         | Hybrid evolutionary algorithm                                             | Finished    |
 | 10         | Own method                                                                | Not started |
 
 Each assignment is developed independently and contains its own implementation, evaluation materials, and report.
@@ -411,6 +411,28 @@ The complete implementation, evaluation artifacts, report generator, and report 
 lab-08-global-convexity/
 lab-08-global-convexity/generate_report.py
 lab-08-global-convexity/report.pdf
+```
+
+---
+
+# Lab 09 - Hybrid Evolutionary Algorithm
+
+The ninth laboratory implements a steady-state hybrid evolutionary algorithm (HEA) with an elite population of 20 different local optima. In every iteration, two members drawn uniformly are recombined and the Lab 05 local search improves the offspring. The offspring replaces the worst member if it is better and the population does not already contain the same solution. HEA stops after the average running time of MSLS from Lab 06. Three recombination operators are compared, 20 runs per instance:
+
+* **operator 1** - all common nodes and edges of the parents, completed with random nodes, the paths joined at random;
+* **operator 2** - one parent without the nodes missing in the other, completed with the LNS repair of Lab 07, with and without local search;
+* **operator 3** (custom) - operator 1 or operator 2 followed by the ILS perturbation of Lab 06, each with probability 1/2.
+
+Operator 2 converges prematurely: about 65% of its offspring are copies of members. Adding the ILS perturbation as a mutation keeps it from stagnating, and it works better than restarts, a similarity threshold or crowding. Every version is better than MSLS. Operator 3 has the lowest averages of all methods so far, below ILS and LNS on both instances, and it reached the best known objectives in 5 of its 20 runs on each instance. Additional experiments compare the mechanisms against premature convergence and populations of 10, 20 and 40 members.
+
+The evaluation records objective statistics, running times, the numbers of offspring, accepted offspring and copies, the trajectory of the best solution and the similarity of the population during every run, an example of every operator, the additional experiments, best and worst routes, and visualizations. The report also compares HEA with MSLS and ILS (Lab 06) and LNS (Lab 07).
+
+The complete implementation, evaluation artifacts, report generator, and report are available in:
+
+```text
+lab-09-hybrid-evolutionary/
+lab-09-hybrid-evolutionary/generate_report.py
+lab-09-hybrid-evolutionary/report.pdf
 ```
 
 ---
