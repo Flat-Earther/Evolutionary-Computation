@@ -70,6 +70,8 @@ VERSIONS = (
     (OP3, "Operator 3 (custom), with local search", "operator 3 + LS", "#5e6b00", "down"),
 )
 HEA = [v[0] for v in VERSIONS]
+NAME = {OP1: "operator 1", OP2: "operator 2 with local search", OP2_PLAIN: "operator 2 without local search",
+        OP2_MUT: "operator 2 with mutation", OP3: "operator 3"}
 LABEL = {v[0]: v[1] for v in VERSIONS}
 SHORT = {v[0]: v[2] for v in VERSIONS}
 COLOR = {v[0]: v[3] for v in VERSIONS}
@@ -147,7 +149,9 @@ class Data:
                              read_trajectories(EVALUATION, i) for i in INSTANCES}
         self.example = {i: read_example(i) for i in INSTANCES}
         self.nodes = {i: load_nodes(i) for i in INSTANCES}
-        self.ils_best = {i: read_route_file(LAB06.parent / "evaluation" / "results" / f"{i}_ils.csv") for i in INSTANCES}
+        self.ils_best = {i: read_route_file(LAB06 / "results" / f"{i}_ils.csv") for i in INSTANCES}
+        self.ils_iterations = {i: float(row[ILS]["average"]) - 1 for i, row in by_method(LAB06, "ls_runs").items()}
+        self.lns_iterations = {i: float(row[LNS]["average"]) for i, row in by_method(LAB07, "iterations").items()}
         self.checker = load_checker_tables()
 
     def value(self, inst: str, method: str, field: str = "avg") -> float:
@@ -201,6 +205,21 @@ class Data:
         """Average time of one offspring after the initial population, in microseconds."""
         return mean(1000 * (float(r["time_ms"]) - float(r["population_ms"])) / int(r["iterations"])
                     for r in self.runs[inst] if r["method_name"] == method)
+
+    def operator1_shares(self, inst: str) -> tuple[float, float, float]:
+        """Operator 3: percentages of its offspring, accepted offspring and new best solutions that came from
+        operator 1."""
+        row = self.iterations[inst][OP3]
+        return (100 * float(row["operator1_average"]) / float(row["average"]),
+                100 * float(row["operator1_accepted_average"]) / float(row["accepted_average"]),
+                100 * float(row["operator1_best_average"]) / float(row["improvements_average"]))
+
+    def parents(self, inst: str) -> tuple[int, int, int]:
+        """The example: common nodes and common edges of the parents, and the average objective of the parents."""
+        (first_objective, first), (second_objective, second) = (self.example[inst]["first_parent"],
+                                                                self.example[inst]["second_parent"])
+        return (len(set(first) & set(second)), len(edge_set(first) & edge_set(second)),
+                round((first_objective + second_objective) / 2))
 
 
 def load_nodes(instance: str) -> list[tuple[int, int, int]]:
@@ -756,11 +775,13 @@ Section 2.2. The two operators complement each other. Operator 1 joins the commo
 and leaves the rest to local search, so its offspring differ much from both parents. Operator 2 keeps most of x and
 changes it only locally, and the mutation keeps it from returning to x.</li>
 </ol>
-<p>Since the parents are local optima of the same neighbourhood, they have many nodes in common: in the example of
-Figure 1, {both(lambda i: str(len(set(data.example[i]['first_parent'][1]) & set(data.example[i]['second_parent'][1]))))}
-common nodes and {both(lambda i: str(len(edge_set(data.example[i]['first_parent'][1]) & edge_set(data.example[i]['second_parent'][1]))))}
-common edges (TSPA / TSPB). Operator 1 therefore joins about 60 paths at random, which gives many long edges (f is
-about twice that of the parents), while operator 2 inserts only a few nodes into an almost complete cycle.</p>
+<p>Local optima of the same neighbourhood share most of their nodes but fewer edges. In the example of Figure 1 the
+parents have {both(lambda i: str(data.parents(i)[0]))} common nodes and {both(lambda i: str(data.parents(i)[1]))} common
+edges (TSPA / TSPB, two random local optima of each instance). Operator 1 therefore joins
+{both(lambda i: str(SELECTED - data.parents(i)[1]))} paths at random, and its offspring is
+{both(lambda i: f"{data.example[i]['operator_1_offspring'][0] / data.parents(i)[2]:.1f}")} times as long as the
+parents on average. Operator 2 inserts only {both(lambda i: str(SELECTED - data.parents(i)[0]))} nodes into an almost
+complete cycle.</p>
 <h2>2.2 Versions and diversification</h2>
 <ul>
 <li><b>Versions of the assignment:</b> operator 1 with local search, operator 2 with local search, and operator 2
@@ -1017,10 +1038,7 @@ population of HEA</caption>
                          f'{data.copies(inst, method):.0f} %</td><td class="num">{float(row["improvements_average"]):.1f}</td>')
         return "".join(cells)
 
-    first_share = {i: (100 * float(data.iterations[i][OP3]["operator1_accepted_average"]) /
-                       float(data.iterations[i][OP3]["accepted_average"]),
-                       100 * float(data.iterations[i][OP3]["operator1_best_average"]) /
-                       float(data.iterations[i][OP3]["improvements_average"])) for i in INSTANCES}
+    shares = {i: data.operator1_shares(i) for i in INSTANCES}
     report.page(f"""
 <table class="results times compact">
 <caption>Table 3. Offspring generated in one run: average (minimum – maximum); average numbers of accepted offspring and of
@@ -1029,11 +1047,10 @@ new best solutions; percentage of offspring rejected as copies of members</capti
 <tr><th>offspring</th><th class="num">accepted</th><th class="num">copies</th><th class="num">new best</th><th>offspring</th>
 <th class="num">accepted</th><th class="num">copies</th><th class="num">new best</th></tr></thead>
 <tbody>{hea_rows(offspring_cells, 9)}</tbody></table>
-<p>Half of the offspring of operator 3 came from operator 1 ({both(lambda i: f"{100 * float(data.iterations[i][OP3]['operator1_average']) / float(data.iterations[i][OP3]['average']):.1f}")} %),
-and they were {both(lambda i: f"{first_share[i][0]:.0f}")} % of its accepted offspring and
-{both(lambda i: f"{first_share[i][1]:.0f}")} % of its new best solutions (TSPA / TSPB). For comparison, ILS performed
-{both(lambda i: num(float(by_method(LAB06, 'ls_runs')[i][ILS]['average']) - 1))} iterations (a perturbation and a local
-search each) and LNS with 3–5 subpaths {both(lambda i: num(float(by_method(LAB07, 'iterations')[i][LNS]['average'])))}
+<p>Half of the offspring of operator 3 came from operator 1 ({both(lambda i: f"{shares[i][0]:.1f}")} %), and they were
+{both(lambda i: f"{shares[i][1]:.0f}")} % of its accepted offspring and {both(lambda i: f"{shares[i][2]:.0f}")} % of its new
+best solutions (TSPA / TSPB). For comparison, ILS performed {both(lambda i: num(data.ils_iterations[i], 1))} iterations
+(a perturbation and a local search each) and LNS with 3–5 subpaths {both(lambda i: num(data.lns_iterations[i], 1))}
 iterations in the same time.</p>
 <div class="tablehead">Figure 2. Objective of the {RUNS} runs of ILS, LNS and every version of HEA</div>
 {runs_figure(data)}""")
@@ -1160,9 +1177,9 @@ def best_solution_pages(report: Report, data: Data) -> list[str]:
                 status = f'<span class="bad">{found}</span>'
                 problems.append(f"{inst} {method}: {found}")
             if edge_set(route) == ils_edges:
-                same.append(SHORT[method].split(" +")[0].split(",")[0])
+                same.append(NAME[method])
             elif reported == ils_objective:
-                tied.append((SHORT[method].split(" +")[0].split(",")[0], len(edge_set(route) & ils_edges)))
+                tied.append((NAME[method], len(edge_set(route) & ils_edges)))
             cards.append(f'<div class="card"><div class="cardhead"><b>{LABEL[method]}</b></div>'
                          f'<div class="status">{status}</div>{embedded_plot(inst, method, LABEL[method])}'
                          f'<div class="nodes">{" ".join(str(node) for node in route)}</div></div>')
@@ -1205,7 +1222,7 @@ def conclusions_page(report: Report, data: Data, problems: list[str]) -> None:
         value(i, winner) < min(value(i, m) for m in previous) for i in INSTANCES)
     best_lns = {i: min((LNS, LNS_REGIONS), key=lambda m: value(i, m)) for i in INSTANCES}
     if leads:
-        best_text = (f"<b>HEA with {SHORT[winner].split(' +')[0]} is the best method of assignments 6–9.</b> Its average "
+        best_text = (f"<b>HEA with {NAME[winner]} is the best method of assignments 6–9.</b> Its average "
                      f"objective, {avg(winner)} (TSPA / TSPB), was below that of ILS ({avg(ILS)}) and of the best version "
                      f"of LNS on each instance ({both(lambda i: num(value(i, best_lns[i]), 2))}). It reached the best "
                      f"known objective, {both(lambda i: num(data.best_known(i)))}, in {both(lambda i: str(data.hits(i, winner)))} "
@@ -1262,13 +1279,13 @@ def conclusions_page(report: Report, data: Data, problems: list[str]) -> None:
 
     beats_first = sum(value(i, OP3) < value(i, OP1) for i in INSTANCES)
     beats_mutation = sum(value(i, OP3) < value(i, OP2_MUT) for i in INSTANCES)
+    accepted_share = both(lambda i: f"{data.operator1_shares(i)[1]:.0f}")
+    best_share = both(lambda i: f"{data.operator1_shares(i)[2]:.0f}")
     operator3_text = (f"<b>The custom operator 3 combines the strengths of both operators.</b> It was better than operator "
-                      f"1 alone in {count_text(beats_first, 2)} instances and better than operator 2 with mutation in "
-                      f"{count_text(beats_mutation, 2)}. Both halves contribute: the offspring of operator 1 were "
-                      f"{both(lambda i: f'{100 * float(data.iterations[i][OP3][chr(111) + 'perator1_accepted_average']) / float(data.iterations[i][OP3]['accepted_average']):.0f}')} % "
-                      f"of the accepted offspring and "
-                      f"{both(lambda i: f'{100 * float(data.iterations[i][OP3][chr(111) + 'perator1_best_average']) / float(data.iterations[i][OP3]['improvements_average']):.0f}')} % "
-                      f"of the new best solutions.")
+                      f"1 alone on {count_text(beats_first, 2)} instances and better than operator 2 with mutation on "
+                      f"{count_text(beats_mutation, 2)}. Both halves contribute: half of its offspring came from operator 1, "
+                      f"and they were {accepted_share} % of the accepted offspring and {best_share} % of the new best "
+                      f"solutions.")
 
     cases = [(i, m) for i in INSTANCES for m in HEA]
     largest = sum(min(SIZES, key=lambda s: data.experiment(i, sized(m, s))) == SIZES[-1] for i, m in cases)
