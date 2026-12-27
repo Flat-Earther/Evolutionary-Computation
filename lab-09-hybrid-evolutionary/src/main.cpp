@@ -16,6 +16,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -31,15 +32,70 @@ struct Options {
     std::string data_dir;
     unsigned int seed = 20260404U;
     double time_limit_ms = 0;  // 0: the average running time of MSLS in assignment 6
+    bool experiments = false;
     std::vector<std::string> instances;
 };
 
+HeaVariant makeVariant(std::string id, std::string label, Recombination recombination, bool local_search,
+                       Diversification diversification = Diversification::None) {
+    HeaVariant variant;
+    variant.id = std::move(id);
+    variant.label = std::move(label);
+    variant.recombination = recombination;
+    variant.local_search = local_search;
+    variant.diversification = diversification;
+    return variant;
+}
+
+// The three versions of the assignment, operator 2 with mutation against its premature convergence, and the
+// custom operator 3; all with a population of 20.
 std::vector<HeaVariant> mainVariants() {
     return {
-        {"hea_op1_ls", "HEA, operator 1, with local search", Recombination::CommonRandom, true},
-        {"hea_op2_ls", "HEA, operator 2, with local search", Recombination::RemoveRepair, true},
-        {"hea_op2", "HEA, operator 2, without local search", Recombination::RemoveRepair, false},
+        makeVariant("hea_op1_ls", "HEA, operator 1, with local search", Recombination::CommonRandom, true),
+        makeVariant("hea_op2_ls", "HEA, operator 2, with local search", Recombination::RemoveRepair, true),
+        makeVariant("hea_op2", "HEA, operator 2, without local search", Recombination::RemoveRepair, false),
+        makeVariant("hea_op2_mut_ls", "HEA, operator 2 with mutation, with local search", Recombination::RemoveRepair,
+                    true, Diversification::Mutation),
+        makeVariant("hea_op3_ls", "HEA, operator 3, with local search", Recombination::Mixed, true),
     };
+}
+
+// Additional experiments (--experiments): other mechanisms against the premature convergence of operator 2,
+// and populations of 10 and 40 for every main version.
+std::vector<HeaVariant> experimentVariants() {
+    std::vector<HeaVariant> variants = {
+        makeVariant("hea_op2_restart_ls", "HEA, operator 2 with restarts, with local search",
+                    Recombination::RemoveRepair, true, Diversification::Restart),
+        makeVariant("hea_op2_threshold_ls", "HEA, operator 2 with a similarity threshold, with local search",
+                    Recombination::RemoveRepair, true, Diversification::Threshold),
+        makeVariant("hea_op2_crowding_ls", "HEA, operator 2 with crowding, with local search",
+                    Recombination::RemoveRepair, true, Diversification::Crowding),
+    };
+    for (const int size : {10, 40}) {
+        for (HeaVariant variant : mainVariants()) {
+            variant.id += "_p" + std::to_string(size);
+            variant.label += ", population " + std::to_string(size);
+            variant.population_size = size;
+            variants.push_back(variant);
+        }
+    }
+    return variants;
+}
+
+std::string diversificationName(Diversification diversification) {
+    switch (diversification) {
+        case Diversification::None:
+            return "none";
+        case Diversification::Mutation:
+            return "mutation";
+        case Diversification::Restart:
+            return "restart";
+        case Diversification::Threshold:
+            return "threshold";
+        case Diversification::Crowding:
+            return "crowding";
+    }
+    return "unknown";
 }
 
 std::mt19937 makeRng(unsigned int seed, unsigned int instance_code, unsigned int stream, int run) {
@@ -83,6 +139,11 @@ double runIterations(const HeaRun& run) { return static_cast<double>(run.iterati
 double runAccepted(const HeaRun& run) { return static_cast<double>(run.accepted); }
 double runCopies(const HeaRun& run) { return static_cast<double>(run.copies); }
 double runInitialCopies(const HeaRun& run) { return static_cast<double>(run.initial_copies); }
+double runRestarts(const HeaRun& run) { return static_cast<double>(run.restarts); }
+double runFirstOperator(const HeaRun& run) { return static_cast<double>(run.first_operator); }
+double runFirstOperatorAccepted(const HeaRun& run) { return static_cast<double>(run.first_operator_accepted); }
+double runFirstOperatorBest(const HeaRun& run) { return static_cast<double>(run.first_operator_best); }
+double runImprovements(const HeaRun& run) { return static_cast<double>(run.trajectory.size() - 1); }
 
 // Every reported solution must be a closed cycle of distinct nodes with the reported objective; with
 // local search it must also be a local optimum of the (plain) steepest local search.
@@ -198,10 +259,12 @@ void runInstance(const std::string& instance_name, const Options& options, const
     times_out << "method_name,average_ms,minimum_ms,maximum_ms,time_limit_ms,population_ms_average\n" << std::fixed
               << std::setprecision(4);
     std::ofstream iterations_out = openOutput(evaluation_dir / (instance_name + "_iterations.csv"));
-    iterations_out << "method_name,average,minimum,maximum,accepted_average,copies_average,initial_copies_average\n"
+    iterations_out << "method_name,average,minimum,maximum,accepted_average,copies_average,improvements_average,"
+                      "initial_copies_average,operator1_average,operator1_accepted_average,operator1_best_average\n"
                    << std::fixed << std::setprecision(2);
     std::ofstream runs_out = openOutput(evaluation_dir / (instance_name + "_runs.csv"));
-    runs_out << "method_name,run,objective,time_ms,population_ms,iterations,accepted,copies,initial_copies\n"
+    runs_out << "method_name,run,objective,time_ms,population_ms,iterations,accepted,copies,improvements,"
+                "initial_copies,operator1,operator1_accepted,operator1_best\n"
              << std::fixed << std::setprecision(4);
     std::ofstream trajectory_out = openOutput(evaluation_dir / (instance_name + "_trajectory.csv"));
     trajectory_out << "method_name,run,event,ms,iterations,objective\n" << std::fixed << std::setprecision(4);
@@ -222,13 +285,16 @@ void runInstance(const std::string& instance_name, const Options& options, const
                   << time_limit_ms << ',' << average(series.collect(runPopulationMilliseconds)) << '\n';
         iterations_out << variant.id << ',' << average(iterations) << ',' << minimum(iterations) << ','
                        << maximum(iterations) << ',' << average(series.collect(runAccepted)) << ','
-                       << average(series.collect(runCopies)) << ',' << average(series.collect(runInitialCopies))
-                       << '\n';
+                       << average(series.collect(runCopies)) << ',' << average(series.collect(runImprovements)) << ','
+                       << average(series.collect(runInitialCopies)) << ',' << average(series.collect(runFirstOperator))
+                       << ',' << average(series.collect(runFirstOperatorAccepted)) << ','
+                       << average(series.collect(runFirstOperatorBest)) << '\n';
         for (std::size_t index = 0; index < series.runs.size(); ++index) {
             const HeaRun& run = series.runs[index];
             runs_out << variant.id << ',' << index << ',' << run.best.total_cost << ',' << run.ms << ','
                      << run.population_ms << ',' << run.iterations << ',' << run.accepted << ',' << run.copies << ','
-                     << run.initial_copies << '\n';
+                     << run.trajectory.size() - 1 << ',' << run.initial_copies << ',' << run.first_operator << ','
+                     << run.first_operator_accepted << ',' << run.first_operator_best << '\n';
             for (std::size_t point = 0; point < run.trajectory.size(); ++point) {
                 trajectory_out << variant.id << ',' << index << ',' << (point == 0 ? "start" : "improvement") << ','
                                << run.trajectory[point].ms << ',' << run.trajectory[point].iterations << ','
@@ -263,16 +329,46 @@ void runInstance(const std::string& instance_name, const Options& options, const
     const Result second = local_search.run(solver.randomStartingSolution(example_rng), MoveListVariant::NewMoves);
     example_out << "first_parent," << first.total_cost << ',' << joinNodes(openRoute(first)) << '\n'
                 << "second_parent," << second.total_cost << ',' << joinNodes(openRoute(second)) << '\n';
-    const std::vector<std::pair<std::string, Recombination>> operators = {
-        {"operator_1", Recombination::CommonRandom},
-        {"operator_2", Recombination::RemoveRepair},
-    };
-    for (const auto& [name, recombination] : operators) {
-        const Result child = algorithm.recombine(recombination, first, second, example_rng);
+    const auto write_example = [&](const std::string& name, const Result& child) {
         checkResult(child, distances, costs, solver, false, name);
         const Result improved = local_search.run(child, MoveListVariant::NewMoves);
+        checkResult(improved, distances, costs, solver, true, name + " with local search");
         example_out << name << "_offspring," << child.total_cost << ',' << joinNodes(openRoute(child)) << '\n'
                     << name << "_local_optimum," << improved.total_cost << ',' << joinNodes(openRoute(improved)) << '\n';
+    };
+    write_example("operator_1", algorithm.recombine(Recombination::CommonRandom, first, second, example_rng));
+    const Result second_operator = algorithm.recombine(Recombination::RemoveRepair, first, second, example_rng);
+    write_example("operator_2", second_operator);
+    write_example("operator_2_mutated", algorithm.perturbed(second_operator, example_rng));
+
+    if (!options.experiments) {
+        return;
+    }
+    const std::vector<Series> extra =
+        runVariants(experimentVariants(), algorithm, time_limit_ms, options.seed, instance_code);
+    std::ofstream experiments_out = openOutput(evaluation_dir / (instance_name + "_experiments.csv"));
+    experiments_out << "method_name,diversification,population,min,max,avg,sd,iterations_average,accepted_average,"
+                       "copies_average,restarts_average\n"
+                    << std::fixed << std::setprecision(2);
+    const auto write_experiment = [&](const Series& series) {
+        const HeaVariant& variant = series.variant;
+        for (const HeaRun& run : series.runs) {
+            checkResult(run.best, distances, costs, solver, variant.local_search, variant.label);
+        }
+        const Stats stats = series.space.stats();
+        experiments_out << variant.id << ',' << diversificationName(variant.diversification) << ','
+                        << variant.population_size << ',' << stats.min << ',' << stats.max << ',' << stats.avg << ','
+                        << stats.sd << ',' << average(series.collect(runIterations)) << ','
+                        << average(series.collect(runAccepted)) << ',' << average(series.collect(runCopies)) << ','
+                        << average(series.collect(runRestarts)) << '\n';
+        std::cout << "  " << variant.id << ": avg " << stats.avg << " (" << stats.min << " - " << stats.max
+                  << "), offspring " << average(series.collect(runIterations)) << '\n';
+    };
+    for (const Series& series : all) {  // the main series belong to the experiments as well
+        write_experiment(series);
+    }
+    for (const Series& series : extra) {
+        write_experiment(series);
     }
 }
 
@@ -286,8 +382,10 @@ Options parseOptions(int argc, char** argv) {
             options.seed = static_cast<unsigned int>(std::stoul(argv[++index]));
         } else if (argument == "--time-limit" && index + 1 < argc) {
             options.time_limit_ms = std::stod(argv[++index]);
+        } else if (argument == "--experiments") {
+            options.experiments = true;
         } else if (argument == "--help") {
-            std::cout << "Usage: lab09 [--data-dir DIR] [--seed N] [--time-limit MS] [TSPA] [TSPB]\n";
+            std::cout << "Usage: lab09 [--data-dir DIR] [--seed N] [--time-limit MS] [--experiments] [TSPA] [TSPB]\n";
             std::exit(0);
         } else {
             options.instances.push_back(argument);

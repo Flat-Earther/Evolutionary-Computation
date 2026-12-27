@@ -1,0 +1,6 @@
+method_name,average,minimum,maximum,accepted_average,copies_average,improvements_average,initial_copies_average,operator1_average,operator1_accepted_average,operator1_best_average
+hea_op1_ls,4025.75,3150.00,4518.00,268.60,1821.15,20.45,0.00,4025.75,268.60,20.45
+hea_op2_ls,5736.50,5060.00,6128.00,103.65,3710.95,8.75,0.00,0.00,0.00,0.00
+hea_op2,16522.30,12993.00,17400.00,110.65,8053.30,9.25,0.00,0.00,0.00,0.00
+hea_op2_mut_ls,2875.80,2559.00,2946.00,232.90,242.30,18.50,0.00,0.00,0.00,0.00
+hea_op3_ls,3398.60,2391.00,3722.00,253.45,845.90,21.05,0.00,1694.15,152.20,9.45

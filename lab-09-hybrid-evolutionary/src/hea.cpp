@@ -12,9 +12,10 @@ namespace {
 using Clock = std::chrono::steady_clock;
 
 constexpr int kCheckpoints = 10;  // the population is described at every tenth of the time limit
-// Local optima drawn in a row as copies of members while the initial population is built, before the run
-// gives up (only tiny instances have fewer distinct local optima than the population needs).
+// Local optima drawn in a row as copies of members while the population is filled, before the run gives
+// up (only tiny instances have fewer distinct local optima than the population needs).
 constexpr int kAttempts = 1000;
+constexpr int kSegment = 4;  // nodes replaced by the perturbation of ILS
 
 double millisecondsSince(Clock::time_point begin) {
     return std::chrono::duration<double, std::milli>(Clock::now() - begin).count();
@@ -39,15 +40,17 @@ HybridEvolutionaryAlgorithm::HybridEvolutionaryAlgorithm(const DistanceMatrix& d
       repair_(distances, costs_),
       node_count_(distances.size()),
       target_count_(solver.targetCount()),
+      selected_(at(node_count_), 0),
       next_(at(node_count_ + 1), -1) {
-    if (target_count_ < 3 || target_count_ >= node_count_) {
-        throw std::invalid_argument("the hybrid evolutionary algorithm needs 3 to n - 1 selected nodes");
+    if (target_count_ < 4 || target_count_ >= node_count_) {
+        throw std::invalid_argument("the hybrid evolutionary algorithm needs 4 to n - 1 selected nodes");
     }
     path_nodes_.reserve(at(target_count_));
     path_starts_.reserve(at(target_count_) + 1);
     order_.reserve(at(target_count_));
     pool_.reserve(at(node_count_));
     open_.reserve(at(target_count_));
+    buffer_.reserve(at(target_count_));
 }
 
 HeaRun HybridEvolutionaryAlgorithm::run(const HeaVariant& variant, double time_limit_ms, std::mt19937& rng) {
@@ -55,22 +58,13 @@ HeaRun HybridEvolutionaryAlgorithm::run(const HeaVariant& variant, double time_l
     if (size < 2) {
         throw std::invalid_argument("the population needs at least 2 members");
     }
+    if (variant.recombination == Recombination::Mixed && variant.diversification == Diversification::Mutation) {
+        throw std::invalid_argument("operator 3 already perturbs the offspring of operator 2");
+    }
     HeaRun run;
     population_.resize(at(size));
     const auto begin = Clock::now();
-    for (int filled = 0, attempts = 0; filled < size;) {
-        Result candidate = local_search_.run(solver_.randomStartingSolution(rng), MoveListVariant::NewMoves);
-        if (isCopy(candidate, filled)) {
-            ++run.initial_copies;
-            if (++attempts == kAttempts) {
-                throw std::runtime_error("too few different local optima for the population");
-            }
-            continue;
-        }
-        attempts = 0;
-        load(population_[at(filled)], std::move(candidate));
-        ++filled;
-    }
+    fill(0, run, rng);
     const auto cost = [this](int member) { return population_[at(member)].solution.total_cost; };
     int best = 0;
     for (int member = 1; member < size; ++member) {
@@ -83,6 +77,7 @@ HeaRun HybridEvolutionaryAlgorithm::run(const HeaVariant& variant, double time_l
     while (checkpoint < kCheckpoints && run.population_ms >= time_limit_ms * checkpoint / kCheckpoints) {
         ++checkpoint;
     }
+    double last_best_ms = run.population_ms;  // when the best solution was found (Restart)
 
     for (;;) {
         const double now = millisecondsSince(begin);
@@ -93,30 +88,86 @@ HeaRun HybridEvolutionaryAlgorithm::run(const HeaVariant& variant, double time_l
             run.population.push_back(describe(now, run.iterations));
             ++checkpoint;
         }
+        if (variant.diversification == Diversification::Restart && now - last_best_ms >= variant.stagnation_ms) {
+            std::swap(population_[0], population_[at(best)]);  // the best is kept
+            fill(1, run, rng);
+            best = 0;
+            for (int member = 1; member < size; ++member) {
+                best = cost(member) < cost(best) ? member : best;
+            }
+            if (cost(best) < run.trajectory.back().objective) {
+                run.trajectory.push_back({millisecondsSince(begin), run.iterations, cost(best)});
+            }
+            ++run.restarts;
+            last_best_ms = millisecondsSince(begin);
+            continue;
+        }
+
         ++run.iterations;
         const int first = randomInt(rng, 0, size - 1);
         int second = randomInt(rng, 0, size - 2);
         second += second >= first ? 1 : 0;
-        Result child = offspring(variant.recombination, population_[at(first)], population_[at(second)], rng);
+        const Member& first_parent = population_[at(first)];
+        const Member& second_parent = population_[at(second)];
+        bool first_operator = variant.recombination == Recombination::CommonRandom;
+        if (variant.recombination == Recombination::Mixed) {
+            first_operator = randomInt(rng, 0, 1) == 0;
+        }
+        Result child = first_operator ? commonRandom(first_parent, second_parent, rng)
+                                      : removeRepair(first_parent, second_parent, rng);
+        if (variant.diversification == Diversification::Mutation ||
+            (variant.recombination == Recombination::Mixed && !first_operator)) {
+            perturb(child, rng);
+        }
         if (variant.local_search) {
             child = local_search_.run(child, MoveListVariant::NewMoves);
         }
-        if (isCopy(child, size)) {
-            ++run.copies;
+        run.first_operator += first_operator ? 1 : 0;
+
+        int target = 0;  // the member that the offspring replaces if it is better
+        if (variant.diversification == Diversification::Threshold || variant.diversification == Diversification::Crowding) {
+            int most_common = -1;
+            for (int member = 0; member < size; ++member) {
+                const int common = commonEdges(population_[at(member)], child);
+                if (common > most_common || (common == most_common && cost(member) > cost(target))) {
+                    most_common = common;
+                    target = member;
+                }
+            }
+            const bool copy = most_common == target_count_ && sameCycle(population_[at(target)], child);
+            if (copy || (variant.diversification == Diversification::Threshold &&
+                         most_common >= variant.similarity_threshold)) {
+                ++run.copies;
+                continue;
+            }
+            if (variant.diversification == Diversification::Threshold) {
+                target = 0;
+                for (int member = 1; member < size; ++member) {
+                    target = cost(member) > cost(target) ? member : target;
+                }
+            }
+        } else {
+            if (isCopy(child, size)) {
+                ++run.copies;
+                continue;
+            }
+            for (int member = 1; member < size; ++member) {
+                target = cost(member) > cost(target) ? member : target;
+            }
+        }
+        if (child.total_cost >= cost(target)) {
             continue;
         }
-        int worst = 0;
-        for (int member = 1; member < size; ++member) {
-            worst = cost(member) > cost(worst) ? member : worst;
-        }
-        if (child.total_cost >= cost(worst)) {
-            continue;
-        }
-        load(population_[at(worst)], std::move(child));
+        load(population_[at(target)], std::move(child));
         ++run.accepted;
-        if (cost(worst) < cost(best)) {
-            best = worst;
+        run.first_operator_accepted += first_operator ? 1 : 0;
+        if (target == best || cost(target) < cost(best)) {  // replacing the best (Crowding) improves it
+            best = target;
+        }
+        if (cost(best) < run.trajectory.back().objective) {
             run.trajectory.push_back({millisecondsSince(begin), run.iterations, cost(best)});
+            run.first_operator_best += first_operator ? 1 : 0;
+            last_best_ms = run.trajectory.back().ms;
         }
     }
     run.ms = millisecondsSince(begin);
@@ -137,7 +188,41 @@ Result HybridEvolutionaryAlgorithm::recombine(Recombination recombination, const
     if (sameCycle(first_parent_, second)) {
         throw std::invalid_argument("the parents are the same cycle");
     }
-    return offspring(recombination, first_parent_, second_parent_, rng);
+    switch (recombination) {
+        case Recombination::CommonRandom:
+            return commonRandom(first_parent_, second_parent_, rng);
+        case Recombination::RemoveRepair:
+            return removeRepair(first_parent_, second_parent_, rng);
+        case Recombination::Mixed:
+            break;
+    }
+    throw std::invalid_argument("recombine() applies operator 1 or 2");
+}
+
+Result HybridEvolutionaryAlgorithm::perturbed(const Result& solution, std::mt19937& rng) {
+    if (solution.route.size() != at(target_count_) + 1 || solution.route.front() != solution.route.back()) {
+        throw std::invalid_argument("not a closed route of the selected number of nodes");
+    }
+    Result copy = solution;
+    perturb(copy, rng);
+    return copy;
+}
+
+void HybridEvolutionaryAlgorithm::fill(int from, HeaRun& run, std::mt19937& rng) {
+    const int size = static_cast<int>(population_.size());
+    for (int filled = from, attempts = 0; filled < size;) {
+        Result candidate = local_search_.run(solver_.randomStartingSolution(rng), MoveListVariant::NewMoves);
+        if (isCopy(candidate, filled)) {
+            ++run.initial_copies;
+            if (++attempts == kAttempts) {
+                throw std::runtime_error("too few different local optima for the population");
+            }
+            continue;
+        }
+        attempts = 0;
+        load(population_[at(filled)], std::move(candidate));
+        ++filled;
+    }
 }
 
 void HybridEvolutionaryAlgorithm::load(Member& member, Result solution) const {
@@ -155,18 +240,18 @@ void HybridEvolutionaryAlgorithm::load(Member& member, Result solution) const {
 
 // Both cycles have m edges, so they are the same if every edge of the solution is an edge of the member.
 bool HybridEvolutionaryAlgorithm::sameCycle(const Member& member, const Result& solution) const {
-    if (member.solution.total_cost != solution.total_cost) {
-        return false;
-    }
+    return member.solution.total_cost == solution.total_cost && commonEdges(member, solution) == target_count_;
+}
+
+int HybridEvolutionaryAlgorithm::commonEdges(const Member& member, const Result& solution) const {
+    int common = 0;
     const std::vector<int>& route = solution.route;
     for (int position = 0; position < target_count_; ++position) {
         const int node = route[at(position)];
         const int following = route[at(position + 1)];
-        if (member.next[at(node)] != following && member.previous[at(node)] != following) {
-            return false;
-        }
+        common += member.next[at(node)] == following || member.previous[at(node)] == following ? 1 : 0;
     }
-    return true;
+    return common;
 }
 
 bool HybridEvolutionaryAlgorithm::isCopy(const Result& solution, int members) const {
@@ -176,17 +261,6 @@ bool HybridEvolutionaryAlgorithm::isCopy(const Result& solution, int members) co
         }
     }
     return false;
-}
-
-Result HybridEvolutionaryAlgorithm::offspring(Recombination recombination, const Member& first, const Member& second,
-                                              std::mt19937& rng) {
-    switch (recombination) {
-        case Recombination::CommonRandom:
-            return commonRandom(first, second, rng);
-        case Recombination::RemoveRepair:
-            return removeRepair(first, second, rng);
-    }
-    throw std::logic_error("unknown recombination operator");
 }
 
 Result HybridEvolutionaryAlgorithm::commonRandom(const Member& first, const Member& second, std::mt19937& rng) {
@@ -291,6 +365,44 @@ Result HybridEvolutionaryAlgorithm::removeRepair(const Member& first, const Memb
     return child;
 }
 
+// The perturbation of ILS in assignment 6. S = A B C D with three distinct random cuts becomes A C B D (no
+// segment is reversed), then 4 consecutive positions from a random one get distinct random nodes that were
+// not selected.
+void HybridEvolutionaryAlgorithm::perturb(Result& solution, std::mt19937& rng) {
+    const int m = target_count_;
+    const std::vector<int>& route = solution.route;
+    int cuts[3];
+    do {
+        for (int& cut : cuts) {
+            cut = randomInt(rng, 1, m - 1);
+        }
+        std::sort(cuts, cuts + 3);
+    } while (cuts[0] == cuts[1] || cuts[1] == cuts[2]);
+    buffer_.clear();
+    buffer_.insert(buffer_.end(), route.begin(), route.begin() + cuts[0]);            // A
+    buffer_.insert(buffer_.end(), route.begin() + cuts[1], route.begin() + cuts[2]);  // C
+    buffer_.insert(buffer_.end(), route.begin() + cuts[0], route.begin() + cuts[1]);  // B
+    buffer_.insert(buffer_.end(), route.begin() + cuts[2], route.begin() + m);        // D
+    std::fill(selected_.begin(), selected_.end(), static_cast<char>(0));
+    for (const int node : buffer_) {
+        selected_[at(node)] = 1;
+    }
+    pool_.clear();
+    for (int node = 0; node < node_count_; ++node) {
+        if (!selected_[at(node)]) {
+            pool_.push_back(node);
+        }
+    }
+    const int pool = static_cast<int>(pool_.size());
+    const int count = std::min(kSegment, pool);
+    const int start = randomInt(rng, 0, m - 1);
+    for (int step = 0; step < count; ++step) {
+        std::swap(pool_[at(step)], pool_[at(randomInt(rng, step, pool - 1))]);
+        buffer_[at((start + step) % m)] = pool_[at(step)];
+    }
+    solution = closedRoute(buffer_);
+}
+
 Result HybridEvolutionaryAlgorithm::closedRoute(const std::vector<int>& open_route) const {
     Result solution;
     solution.route.reserve(open_route.size() + 1);
@@ -320,11 +432,9 @@ PopulationPoint HybridEvolutionaryAlgorithm::describe(double ms, long long itera
         total += one.solution.total_cost;
         for (int other = member + 1; other < size; ++other) {
             const Member& two = population_[at(other)];
+            edges += commonEdges(two, one.solution);
             for (int position = 0; position < target_count_; ++position) {
-                const int node = one.solution.route[at(position)];
-                const int following = one.solution.route[at(position + 1)];
-                nodes += two.next[at(node)] >= 0 ? 1 : 0;
-                edges += two.next[at(node)] == following || two.previous[at(node)] == following ? 1 : 0;
+                nodes += two.next[at(one.solution.route[at(position)])] >= 0 ? 1 : 0;
             }
         }
     }
